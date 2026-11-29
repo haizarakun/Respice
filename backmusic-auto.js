@@ -1,55 +1,183 @@
-// backmusic-auto: Spicetify extension that watches the backmusic custom app.
-// On every Spotify launch it checks that backmusic is applied and whether a newer version exists on GitHub,
-// then tells you what is going on. Applying updates / repairs is done by the PowerShell scripts in /scripts
-// (an extension running inside Spotify cannot write files or run `spicetify apply`).
+// backmusic-auto: Spicetify extension that keeps your setup healthy on every Spotify launch.
+//
+// 1. Checks that the backmusic custom app is applied and whether a newer version exists on GitHub.
+// 2. Checks every extension installed through Spicetify Marketplace: the stored record is valid,
+//    the script URL is reachable, and the script is actually loaded. A reachable script that is not
+//    loaded is reconnected by injecting it again.
+//
+// Applying backmusic updates (`spicetify apply`) is done by the PowerShell scripts in /scripts,
+// because an extension running inside Spotify cannot write files or run commands.
 (async function backmusicAuto() {
     const BACKMUSIC_REPO = "rolandyangg/backmusic_extension";
-    const APP_ROUTE = "/backmusic";
-    const STORAGE_KEY = "backmusic-auto:last-seen-sha";
-    const APP_CHECK_TIMEOUT_MS = 15000;
+    const BACKMUSIC_ROUTE = "/backmusic";
+    const LAST_SEEN_SHA_KEY = "backmusic-auto:last-seen-sha";
+    const MARKETPLACE_LIST_KEY = "marketplace:installed-extensions";
+    const OWN_KEY_FRAGMENT = "backmusic-auto";
+    const STARTUP_GRACE_MS = 15000;
+    const RECHECK_INTERVAL_MS = 10 * 60 * 1000;
+
+    const reconnectedUrls = new Set();
 
     while (!(window.Spicetify && Spicetify.showNotification && Spicetify.Platform)) {
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await sleep(300);
     }
+
+    function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function notify(message, isError = false) {
+        Spicetify.showNotification(message, isError);
+        console.log("[backmusic-auto]", message);
+    }
+
+    // ---------- backmusic app ----------
 
     function isBackmusicApplied() {
-        return Boolean(document.querySelector(`a[href="${APP_ROUTE}"]`));
+        return Boolean(document.querySelector(`a[href="${BACKMUSIC_ROUTE}"]`));
     }
 
-    async function waitForBackmusic() {
-        const deadline = Date.now() + APP_CHECK_TIMEOUT_MS;
+    async function waitForBackmusicApp() {
+        const deadline = Date.now() + STARTUP_GRACE_MS;
         while (Date.now() < deadline) {
             if (isBackmusicApplied()) return true;
-            await new Promise((resolve) => setTimeout(resolve, 500));
+            await sleep(500);
         }
         return false;
     }
 
-    async function fetchLatestSha() {
+    async function fetchLatestBackmusicSha() {
         const response = await fetch(`https://api.github.com/repos/${BACKMUSIC_REPO}/commits/HEAD`);
         if (!response.ok) throw new Error(`GitHub API returned ${response.status}`);
         return (await response.json()).sha;
     }
 
-    async function check({ silentWhenHealthy }) {
-        try {
-            const applied = await waitForBackmusic();
-            const latestSha = await fetchLatestSha();
-            const lastSeenSha = localStorage.getItem(STORAGE_KEY);
+    // Returns a list of human-readable problems (empty when healthy).
+    async function checkBackmusic() {
+        const problems = [];
+        const applied = await waitForBackmusicApp();
+        const latestSha = await fetchLatestBackmusicSha();
+        const lastSeenSha = localStorage.getItem(LAST_SEEN_SHA_KEY);
 
-            if (!applied) {
-                Spicetify.showNotification("backmusic is not applied. Run scripts/install.ps1 (auto-repair task) to fix it.", true);
-            } else if (lastSeenSha && lastSeenSha !== latestSha) {
-                Spicetify.showNotification("backmusic has an update. The auto-update task applies it on the next Spotify start.");
-            } else if (!silentWhenHealthy) {
-                Spicetify.showNotification("backmusic is applied and up to date.");
+        if (!applied) {
+            problems.push("backmusic is not applied (run scripts/install.ps1 once; the task repairs it on the next start)");
+        } else if (lastSeenSha && lastSeenSha !== latestSha) {
+            problems.push("backmusic has an update (the auto-update task applies it on the next Spotify start)");
+        }
+        if (applied) localStorage.setItem(LAST_SEEN_SHA_KEY, latestSha);
+        return problems;
+    }
+
+    // ---------- Marketplace extensions ----------
+
+    function readJson(key) {
+        try {
+            return JSON.parse(localStorage.getItem(key));
+        } catch {
+            return null;
+        }
+    }
+
+    function readInstalledExtensions() {
+        const keys = readJson(MARKETPLACE_LIST_KEY);
+        if (!Array.isArray(keys)) return [];
+        return keys
+            .filter((key) => typeof key === "string" && !key.includes(OWN_KEY_FRAGMENT))
+            .map((key) => ({ key, record: readJson(key) }));
+    }
+
+    function isScriptLoaded(url) {
+        const bareUrl = url.split("?")[0];
+        return [...document.scripts].some((script) => script.src && script.src.split("?")[0] === bareUrl);
+    }
+
+    async function isReachable(url) {
+        try {
+            const response = await fetch(url, { cache: "no-store" });
+            return response.ok;
+        } catch {
+            return false;
+        }
+    }
+
+    function injectScript(url) {
+        return new Promise((resolve) => {
+            const script = document.createElement("script");
+            script.src = url;
+            script.dataset.backmusicAuto = "reconnected";
+            script.onload = () => resolve(true);
+            script.onerror = () => resolve(false);
+            document.body.appendChild(script);
+        });
+    }
+
+    // Returns { problems, reconnected, total }.
+    async function checkMarketplaceExtensions() {
+        const entries = readInstalledExtensions();
+        const problems = [];
+        const inspected = [];
+
+        for (const { key, record } of entries) {
+            const name = key.replace("marketplace:installed:", "");
+            if (!record || typeof record.extensionURL !== "string") {
+                problems.push(`${name}: stored record is broken (reinstall it from Marketplace)`);
+                continue;
             }
-            if (applied) localStorage.setItem(STORAGE_KEY, latestSha);
+            inspected.push({
+                name,
+                url: record.extensionURL,
+                loaded: isScriptLoaded(record.extensionURL),
+                reachable: await isReachable(record.extensionURL),
+            });
+        }
+
+        // Reconnect only when Marketplace is proven to load extensions through script tags;
+        // otherwise a reinjection could run an extension twice.
+        const loadsViaScriptTags = inspected.some((item) => item.loaded);
+        let reconnected = 0;
+
+        for (const item of inspected) {
+            if (item.loaded) continue;
+            if (!item.reachable) {
+                problems.push(`${item.name}: script URL is unreachable`);
+            } else if (!loadsViaScriptTags) {
+                problems.push(`${item.name}: could not confirm it is loaded (reload Spotify)`);
+            } else if (reconnectedUrls.has(item.url)) {
+                problems.push(`${item.name}: still not loaded after reconnect (reload Spotify)`);
+            } else if (await injectScript(item.url)) {
+                reconnectedUrls.add(item.url);
+                reconnected += 1;
+            } else {
+                problems.push(`${item.name}: reconnect failed`);
+            }
+        }
+        return { problems, reconnected, total: entries.length };
+    }
+
+    // ---------- run ----------
+
+    async function runChecks({ silentWhenHealthy }) {
+        try {
+            const backmusicProblems = await checkBackmusic();
+            const extensions = await checkMarketplaceExtensions();
+            const problems = [...backmusicProblems, ...extensions.problems];
+
+            if (extensions.reconnected > 0) {
+                notify(`Reconnected ${extensions.reconnected} extension(s) that were not loaded.`);
+            }
+            if (problems.length > 0) {
+                notify(`Check found ${problems.length} issue(s): ${problems.join(" / ")}`, true);
+            } else if (!silentWhenHealthy) {
+                notify(`All good: backmusic applied, ${extensions.total} Marketplace extension(s) loaded.`);
+            }
         } catch (error) {
             console.error("[backmusic-auto]", error);
         }
     }
 
-    new Spicetify.Menu.Item("backmusic-auto: check now", false, () => check({ silentWhenHealthy: false })).register();
-    await check({ silentWhenHealthy: true });
+    new Spicetify.Menu.Item("backmusic-auto: check now", false, () => runChecks({ silentWhenHealthy: false })).register();
+
+    await sleep(STARTUP_GRACE_MS);
+    await runChecks({ silentWhenHealthy: true });
+    setInterval(() => runChecks({ silentWhenHealthy: true }), RECHECK_INTERVAL_MS);
 })();

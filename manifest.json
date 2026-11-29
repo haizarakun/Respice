@@ -1,6 +1,6 @@
 {
   "name": "backmusic-auto",
-  "description": "Checks that the backmusic app is applied and tells you when a new version is out. Pairs with auto-update scripts.",
+  "description": "Health check on every launch: verifies backmusic and your Marketplace extensions are loaded, and reconnects ones that are not.",
   "preview": "preview.png",
   "main": "backmusic-auto.js",
   "readme": "README.md",
