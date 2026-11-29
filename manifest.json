@@ -1,0 +1,9 @@
+{
+  "name": "backmusic-auto",
+  "description": "Checks that the backmusic app is applied and tells you when a new version is out. Pairs with auto-update scripts.",
+  "preview": "preview.png",
+  "main": "backmusic-auto.js",
+  "readme": "README.md",
+  "authors": [{ "name": "haizarakun", "url": "https://github.com/haizarakun" }],
+  "tags": ["backmusic", "updater", "status"]
+}
