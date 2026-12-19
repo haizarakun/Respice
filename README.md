@@ -25,7 +25,8 @@ Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify 
 - 次のいずれかを検知したときだけ更新・再適用(Spotify の再起動は更新時のみ)
   - backmusic の GitHub に新しいコミットがある
   - Spotify 本体が更新された
-  - Spotify 更新でパッチ(`xpui.spa`)が外れた
+  - Spotify 更新で通常の Spotify に戻った(`Apps\xpui\index.html` から Spicetify の読み込みが消えた)
+  - `scripts/extensions.json` に書いた拡張機能に新しい版がある、または未登録
   - backmusic が Spicetify に未登録になっている
 - `apply` が失敗したら `restore backup apply` で自動修復し、登録状態まで検証
 - ログは `update.log` に出力
@@ -35,12 +36,21 @@ Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify 
 | `scripts/update.ps1` | 導入・更新・健全性チェック・自動修復の本体 |
 | `scripts/watch.ps1` | Spotify の起動を検知して `update.ps1` を呼ぶ常駐スクリプト |
 | `scripts/register-task.ps1` | ログオン時に `watch.ps1` を起動するタスク `backmusic-auto` を登録 |
+| `scripts/extensions.json` | 自動取得・自動更新する拡張機能の一覧(`name` と `.js` の直リンク `url`) |
 | `scripts/install.ps1` | 初回の全部入りセットアップ(`update.ps1 -Force` + タスク登録) |
 
 通常の PowerShell(管理者ではない)で実行します。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+自動取得したい拡張機能は `scripts/extensions.json` に追加します。起動のたびにダウンロードして中身を比べ、変わっていれば Spicetify の `Extensions` に配置・登録して再適用します。
+
+```json
+[
+    { "name": "fullAppDisplay", "url": "https://raw.githubusercontent.com/spicetify/cli/main/Extensions/fullAppDisplay.js" }
+]
 ```
 
 導入だけなら `scripts\update.ps1 -Force`、自動更新だけ追加するなら `scripts\register-task.ps1` を実行します。

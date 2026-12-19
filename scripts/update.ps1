@@ -1,5 +1,6 @@
 # Installs/updates the backmusic Spicetify custom app from GitHub and applies it when needed.
-# Applies when: the repo has a new commit, Spotify itself was updated, or -Force is given.
+# Applies when: the repo has a new commit, Spotify was updated or is back to normal (unpatched),
+# an extension in extensions.json changed, or -Force is given.
 # -AllowInstall lets it install Spicetify when missing. The installer asks questions, so only
 # pass it from an interactive window (install.ps1); the hidden watcher must never wait for input.
 param([switch]$Force, [switch]$AllowInstall)
@@ -50,11 +51,52 @@ function Invoke-Spicetify([string]$SpicetifyPath, [string[]]$Arguments) {
     }
 }
 
-function Get-XpuiHash {
-    # Spicetify patches this file; Spotify updates overwrite it, so a changed hash means the patch is gone
-    $xpui = Join-Path $env:APPDATA 'Spotify\Apps\xpui.spa'
-    if (Test-Path $xpui) { return (Get-FileHash $xpui -Algorithm SHA256).Hash }
-    return ''
+function Test-SpotifyPatched {
+    # A patched Spotify loads spicetifyWrapper.js from Apps\xpui\index.html.
+    # A Spotify update restores the plain xpui.spa, which removes that line ("normal Spotify").
+    $index = Join-Path $env:APPDATA 'Spotify\Apps\xpui\index.html'
+    if (-not (Test-Path $index)) { return $false }
+    return [bool](Select-String -Path $index -Pattern 'spicetifyWrapper' -SimpleMatch -Quiet)
+}
+
+function Sync-Extensions([string]$SpicetifyPath, [string]$UserData, [hashtable]$Headers) {
+    # Downloads every extension listed in extensions.json into Spicetify's Extensions folder.
+    # Returns $true when a file was added or changed, or an extension was not registered yet.
+    $listFile = Join-Path $Root 'extensions.json'
+    if (-not (Test-Path $listFile)) { return $false }
+
+    $extDir = Join-Path $UserData 'Extensions'
+    New-Item -ItemType Directory -Path $extDir -Force | Out-Null
+    $registered = (& $SpicetifyPath config extensions 2>$null | Out-String) -split '[|\s]+'
+    $changed = $false
+
+    foreach ($ext in (Get-Content $listFile -Raw | ConvertFrom-Json)) {
+        $fileName = "$($ext.name).js"
+        $target   = Join-Path $extDir $fileName
+        $tmp      = "$target.download"
+        try {
+            Invoke-WebRequest -UseBasicParsing $ext.url -OutFile $tmp -Headers $Headers
+            $isNew = -not (Test-Path $target) -or
+                     ((Get-FileHash $tmp).Hash -ne (Get-FileHash $target).Hash)
+            if ($isNew) {
+                Move-Item $tmp $target -Force
+                Write-Log "Extension updated: $fileName"
+                $changed = $true
+            }
+        }
+        catch {
+            Write-Log "Extension download failed: $fileName ($($_.Exception.Message))"
+        }
+        finally {
+            Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+        }
+        if ((Test-Path $target) -and ($registered -notcontains $fileName)) {
+            Invoke-Spicetify $SpicetifyPath @('config', 'extensions', $fileName) | Out-Null
+            Write-Log "Extension registered: $fileName"
+            $changed = $true
+        }
+    }
+    return $changed
 }
 
 function Test-AppRegistered([string]$SpicetifyPath) {
@@ -91,12 +133,11 @@ try {
         throw 'Spotify desktop (non-Store) not found in %APPDATA%\Spotify. The Microsoft Store edition is not supported.'
     }
 
-    $state = @{ sha = ''; spotify = ''; xpui = '' }
+    $state = @{ sha = ''; spotify = '' }
     if (Test-Path $StateFile) {
         $saved = Get-Content $StateFile -Raw | ConvertFrom-Json
         $state.sha     = [string]$saved.sha
         $state.spotify = [string]$saved.spotify
-        $state.xpui    = [string]$saved.xpui
     }
 
     # Latest commit of the default branch
@@ -111,15 +152,16 @@ try {
     $repoChanged    = $latestSha -ne $state.sha
     $spotifyChanged = $spotifyVersion -ne $state.spotify
 
-    # Health check: is the patch still in place and the app still registered?
-    $patchLost  = (Get-XpuiHash) -ne $state.xpui
+    # Health check: is Spotify still patched (not back to normal) and the app still registered?
+    $patchLost  = -not (Test-SpotifyPatched)
     $unregistered = -not (Test-AppRegistered $spicetify)
+    $extensionsChanged = Sync-Extensions $spicetify $userData $headers
 
-    if (-not ($Force -or $repoChanged -or $spotifyChanged -or $appMissing -or $patchLost -or $unregistered)) {
+    if (-not ($Force -or $repoChanged -or $spotifyChanged -or $appMissing -or $patchLost -or $unregistered -or $extensionsChanged)) {
         Write-Log "Up to date and healthy ($($latestSha.Substring(0,7)))."
         return
     }
-    Write-Log "Needs apply: force=$Force repo=$repoChanged spotify=$spotifyChanged missing=$appMissing patchLost=$patchLost unregistered=$unregistered"
+    Write-Log "Needs apply: force=$Force repo=$repoChanged spotify=$spotifyChanged missing=$appMissing patchLost=$patchLost unregistered=$unregistered extensions=$extensionsChanged"
 
     # Download and extract the repository snapshot
     if ($Force -or $repoChanged -or $appMissing) {
@@ -145,7 +187,7 @@ try {
     # Apply (Spotify is restarted by Spicetify)
     Invoke-ApplyWithRepair $spicetify
 
-    @{ sha = $latestSha; spotify = $spotifyVersion; xpui = (Get-XpuiHash) } | ConvertTo-Json | Set-Content $StateFile -Encoding UTF8
+    @{ sha = $latestSha; spotify = $spotifyVersion } | ConvertTo-Json | Set-Content $StateFile -Encoding UTF8
     Write-Log 'Applied.'
 }
 catch {
