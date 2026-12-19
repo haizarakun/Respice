@@ -2,11 +2,13 @@
 #
 #   powershell -ExecutionPolicy Bypass -File respice.ps1            first-time setup (does everything)
 #   powershell -ExecutionPolicy Bypass -File respice.ps1 -Mode update   check and repair once
+#   powershell -ExecutionPolicy Bypass -File respice.ps1 -Mode uninstall   remove Respice completely
 #   (-Mode watch is what the hidden background task runs; you never need to start it yourself.)
+# setup.bat / uninstall.bat do the same with a double-click.
 #
 # Run in a normal PowerShell window, not as Administrator.
 param(
-    [ValidateSet('setup', 'update', 'watch')]
+    [ValidateSet('setup', 'update', 'watch', 'uninstall')]
     [string]$Mode = 'setup',
     [switch]$Force
 )
@@ -505,6 +507,43 @@ function Remove-OldVersion([string]$SpicetifyPath) {
     }
 }
 
+function Stop-Watcher {
+    # Stops a running background watcher (current or older name)
+    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+        Where-Object { $_.CommandLine -match 'watch' -and $_.CommandLine -match 'respice|backmusic-auto|watch\.ps1' -and $_.ProcessId -ne $PID } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+function Test-Administrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    return (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Uninstall-Respice {
+    # Removes the task, the watcher, Respice's own extensions, and the protected copy.
+    # Spicetify, backmusic and your other extensions are left as they are.
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Stop-Watcher
+
+    $spicetify = Get-SpicetifyPath
+    if ($spicetify) {
+        $userData = (& $spicetify path userdata | Select-Object -First 1).Trim()
+        foreach ($own in 'respice.js', 'respice-notice.js') {
+            if ((Get-SpicetifyList $spicetify 'extensions') -contains $own) {
+                Invoke-Spicetify $spicetify @('config', 'extensions', "$own-") | Out-Null
+            }
+            Remove-Item (Join-Path $userData "Extensions\$own") -Force -ErrorAction SilentlyContinue
+        }
+        Invoke-Spicetify $spicetify @('apply') | Out-Null
+    }
+
+    # The running script may live inside the protected copy; delete it after this process exits
+    if (Test-Path $InstallDir) {
+        Start-Process cmd.exe -WindowStyle Hidden -ArgumentList "/c timeout /t 3 >nul & rmdir /s /q `"$InstallDir`""
+    }
+    Write-Host 'Respice was removed. Spicetify, backmusic and your other extensions were left as they are.'
+}
+
 function Register-WatchTask {
     # Logon task that starts the watcher with no window (wscript + run-hidden.vbs)
     $launcher = Join-Path $Root 'run-hidden.vbs'
@@ -513,16 +552,20 @@ function Register-WatchTask {
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
                 -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 
-    # Stop an older watcher (if any) so the new one can take over
-    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
-        Where-Object { $_.CommandLine -match 'watch' -and $_.CommandLine -match 'respice|backmusic-auto|watch\.ps1' -and $_.ProcessId -ne $PID } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Stop-Watcher
 
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
     Start-ScheduledTask -TaskName $TaskName
 }
 
+if ($Mode -ne 'watch' -and (Test-Administrator)) {
+    # Spicetify refuses to run as Administrator, and the task must belong to your own account
+    Write-Host 'Please run this in a normal PowerShell window (not "Run as administrator").'
+    exit 1
+}
+
 switch ($Mode) {
+    'uninstall' { Uninstall-Respice }
     'setup' {
         if ($Root -ne $InstallDir) {
             # First copy everything into the protected folder, remember this folder as the source, and continue from there
