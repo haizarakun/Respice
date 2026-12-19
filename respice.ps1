@@ -222,6 +222,26 @@ function Sync-RemoteExtensions([string]$SpicetifyPath, [string]$UserData, [hasht
     return $changed
 }
 
+function Write-Notice([string]$SpicetifyPath, [string]$UserData) {
+    # Writes a tiny extension that hands this run's results to respice.js, which shows them
+    # as a notice in Spotify once (e.g. "re-applied Spicetify and restored 3 extensions").
+    $notice = [ordered]@{
+        id        = (Get-Date).ToString('yyyyMMddHHmmss')
+        reapplied = $script:Notice.reapplied
+        restored  = @($script:Notice.restored | Where-Object { $_ -notlike 'respice*' -and $_ -notlike 'backmusic-auto*' } | Select-Object -Unique)
+        installed = @($script:Notice.installed | Select-Object -Unique)
+    }
+    if (-not ($notice.reapplied -or $notice.restored.Count -or $notice.installed.Count)) { return }
+
+    $json   = $notice | ConvertTo-Json -Compress
+    $script = "window.__respiceNotice = $json;"
+    $target = Join-Path $UserData 'Extensions\respice-notice.js'
+    [IO.File]::WriteAllText($target, $script, (New-Object Text.UTF8Encoding $false))
+    if ((Get-SpicetifyList $SpicetifyPath 'extensions') -notcontains 'respice-notice.js') {
+        Invoke-Spicetify $SpicetifyPath @('config', 'extensions', 'respice-notice.js') | Out-Null
+    }
+}
+
 function Restore-RememberedItems([string]$SpicetifyPath, [hashtable]$State) {
     # Re-registers every extension and custom app that was enabled at the last successful apply,
     # so a Spotify update or a reset config never drops what you had. Returns $true when it restored any.
