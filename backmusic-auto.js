@@ -39,6 +39,9 @@
             reconnected: (count) => `Reconnected ${count} extension(s) that were not loaded.`,
             issues: (count, list) => `Found ${count} issue(s): ${list}`,
             allGood: (count) => `All good: backmusic is applied and ${count} Marketplace extension(s) are loaded.`,
+            reapplied: "Spotify had been reset to normal, so Spicetify was re-applied automatically.",
+            restored: (names) => `Restored your previous extensions: ${names}`,
+            installed: (names) => `Installed / updated: ${names}`,
         },
         ja: {
             menu: "backmusic-auto: 今すぐチェック",
@@ -52,6 +55,9 @@
             reconnected: (count) => `読み込まれていなかった拡張機能を ${count} 個再接続しました。`,
             issues: (count, list) => `問題が ${count} 件あります: ${list}`,
             allGood: (count) => `問題なし: backmusic は適用済み、Marketplace の拡張機能 ${count} 個も読み込まれています。`,
+            reapplied: "Spotify が通常版に戻っていたので、自動で Spicetify を当て直しました。",
+            restored: (names) => `過去の拡張機能を適用しました: ${names}`,
+            installed: (names) => `導入・更新しました: ${names}`,
         },
     };
 
@@ -335,6 +341,26 @@
         return { problems, reconnected, total: entries.length };
     }
 
+    // ---------- notice from backmusic-auto.ps1 ----------
+    //
+    // After an automatic repair, backmusic-auto.ps1 leaves its results in backmusic-auto-notice.js.
+    // Show them once (the id prevents showing the same notice again on the next launch).
+
+    const LAST_NOTICE_KEY = "backmusic-auto:last-notice";
+
+    async function showRepairNotice() {
+        for (let tries = 0; tries < 20 && !window.__backmusicAutoNotice; tries++) await sleep(500);
+        const notice = window.__backmusicAutoNotice;
+        if (!notice || localStorage.getItem(LAST_NOTICE_KEY) === notice.id) return;
+        localStorage.setItem(LAST_NOTICE_KEY, notice.id);
+
+        const lines = [];
+        if (notice.reapplied) lines.push(t.reapplied);
+        if (notice.restored && notice.restored.length) lines.push(t.restored(notice.restored.join(", ")));
+        if (notice.installed && notice.installed.length) lines.push(t.installed(notice.installed.join(", ")));
+        if (lines.length) notify(lines.join(" "));
+    }
+
     // ---------- run ----------
 
     async function runChecks({ silentWhenHealthy }) {
@@ -358,6 +384,7 @@
 
     new Spicetify.Menu.Item(t.menu, false, () => runChecks({ silentWhenHealthy: false })).register();
 
+    showRepairNotice();
     await sleep(STARTUP_GRACE_MS);
     await runChecks({ silentWhenHealthy: true });
     setInterval(() => runChecks({ silentWhenHealthy: true }), RECHECK_INTERVAL_MS);

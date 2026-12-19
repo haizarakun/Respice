@@ -19,6 +19,9 @@ $Root      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $StateFile = Join-Path $Root 'state.json'
 $LogFile   = Join-Path $Root 'backmusic-auto.log'
 
+# What this run did, shown inside Spotify as a notice after the apply (see Write-Notice)
+$script:Notice = @{ reapplied = $false; restored = @(); installed = @() }
+
 # ==================== helpers ====================
 
 function Write-Log([string]$Message) {
@@ -131,6 +134,7 @@ function Sync-Addons([string]$SpicetifyPath, [string]$UserData) {
     foreach ($file in (Get-ChildItem $addons -Filter '*.js' -File)) {
         if (Copy-IfChanged $file.FullName (Join-Path $UserData "Extensions\$($file.Name)")) {
             Write-Log "Extension installed/updated: $($file.Name) (addons)"
+            $script:Notice.installed += $file.BaseName
             $changed = $true
         }
         if ($extensions -notcontains $file.Name) {
@@ -162,6 +166,7 @@ function Sync-Addons([string]$SpicetifyPath, [string]$UserData) {
         }
         if ($appChanged) {
             Write-Log "Custom app installed/updated: $($folder.Name) (addons)"
+            $script:Notice.installed += $folder.Name
             $changed = $true
         }
     }
@@ -190,6 +195,7 @@ function Sync-RemoteExtensions([string]$SpicetifyPath, [string]$UserData, [hasht
             if ($isNew) {
                 Move-Item $tmp $target -Force
                 Write-Log "Extension updated: $fileName"
+                $script:Notice.installed += $ext.name
                 $changed = $true
             }
         }
@@ -220,6 +226,26 @@ function Test-AppRegistered([string]$SpicetifyPath) {
     }
 }
 
+function Write-Notice([string]$SpicetifyPath, [string]$UserData) {
+    # Writes a tiny extension that hands this run's results to backmusic-auto.js, which shows them
+    # as a notice in Spotify once (e.g. "re-applied Spicetify and restored 3 extensions").
+    $notice = [ordered]@{
+        id        = (Get-Date).ToString('yyyyMMddHHmmss')
+        reapplied = $script:Notice.reapplied
+        restored  = @($script:Notice.restored | Select-Object -Unique)
+        installed = @($script:Notice.installed | Select-Object -Unique)
+    }
+    if (-not ($notice.reapplied -or $notice.restored.Count -or $notice.installed.Count)) { return }
+
+    $json   = $notice | ConvertTo-Json -Compress
+    $script = "window.__backmusicAutoNotice = $json;"
+    $target = Join-Path $UserData 'Extensions\backmusic-auto-notice.js'
+    [IO.File]::WriteAllText($target, $script, (New-Object Text.UTF8Encoding $false))
+    if ((Get-SpicetifyList $SpicetifyPath 'extensions') -notcontains 'backmusic-auto-notice.js') {
+        Invoke-Spicetify $SpicetifyPath @('config', 'extensions', 'backmusic-auto-notice.js') | Out-Null
+    }
+}
+
 function Restore-RememberedItems([string]$SpicetifyPath, [hashtable]$State) {
     # Re-registers every extension and custom app that was enabled at the last successful apply,
     # so a Spotify update or a reset config never drops what you had. Returns $true when it restored any.
@@ -230,6 +256,7 @@ function Restore-RememberedItems([string]$SpicetifyPath, [hashtable]$State) {
             if (-not $item -or $current -contains $item) { continue }
             Invoke-Spicetify $SpicetifyPath @('config', $key, $item) | Out-Null
             Write-Log "Restored $key entry: $item"
+            $script:Notice.restored += ($item -replace '\.js$', '')
             $restored = $true
         }
     }
@@ -330,7 +357,9 @@ function Invoke-Update([switch]$AllowInstall) {
             Write-Log "Deployed $($latestSha.Substring(0,7)) to $appDir"
         }
 
-        # Apply (Spotify is restarted by Spicetify)
+        # Apply (Spotify is restarted by Spicetify), with a notice of what was done
+        $script:Notice.reapplied = $patchLost -or $spotifyChanged
+        Write-Notice $spicetify $userData
         Invoke-ApplyWithRepair $spicetify
 
         @{
