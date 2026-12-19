@@ -24,7 +24,7 @@ $LogFile   = Join-Path $Root 'respice.log'
 # copied into the protected copy automatically. Deleting something in the source never deletes it here.
 $InstallDir  = Join-Path $env:LOCALAPPDATA 'Spotify\Respice'   # next to Spotify's data; Spotify updates leave it alone
 $SourceFile  = Join-Path $InstallDir 'source.txt'
-$ProgramFiles = 'respice.ps1', 'respice.js', 'run-hidden.vbs', 'README.md', 'LICENSE'
+$ProgramFiles = 'respice.ps1', 'respice.js', 'run-hidden.vbs', 'setup.bat', 'uninstall.bat', 'README.md', 'LICENSE'
 $UserFiles    = 'extensions.json', 'translations.json', 'settings.json'
 
 # What this run did, shown inside Spotify as a notice after the apply (see Write-Notice)
@@ -529,11 +529,33 @@ function Test-Administrator {
     return (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# Entry in Windows "Settings > Apps > Installed apps", so Respice can be removed like any other app
+$UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Respice'
+
+function Register-UninstallEntry {
+    $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'respice.ps1')`" -Mode uninstall"
+    New-Item -Path $UninstallKey -Force | Out-Null
+    $values = @{
+        DisplayName     = 'Respice'
+        Publisher       = 'haizarakun'
+        DisplayIcon     = Join-Path $env:APPDATA 'Spotify\Spotify.exe'
+        InstallLocation = $InstallDir
+        UninstallString = $command
+        NoModify        = 1
+        NoRepair        = 1
+    }
+    foreach ($name in $values.Keys) {
+        $type = if ($values[$name] -is [int]) { 'DWord' } else { 'String' }
+        New-ItemProperty -Path $UninstallKey -Name $name -Value $values[$name] -PropertyType $type -Force | Out-Null
+    }
+}
+
 function Uninstall-Respice {
     # Removes the task, the watcher, Respice's own extensions, and the protected copy.
     # Spicetify and your other extensions are left as they are.
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Stop-Watcher
+    Remove-Item $UninstallKey -Recurse -Force -ErrorAction SilentlyContinue
 
     $spicetify = Get-SpicetifyPath
     if ($spicetify) {
@@ -588,6 +610,7 @@ switch ($Mode) {
         $Force = $true
         Invoke-Update -AllowInstall
         Register-WatchTask
+        Register-UninstallEntry
         Write-Host "Done. Everything is automatic from now on."
         Write-Host "Respice runs from $InstallDir (safe even if you delete the folder you set it up from)."
         Write-Host "Log: $LogFile"

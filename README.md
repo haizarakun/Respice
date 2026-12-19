@@ -25,7 +25,16 @@ Spotify の中で動く拡張機能はファイルの書き換えやコマンド
 
 ## アンインストール
 
-`uninstall.bat` をダブルクリックします。常駐タスク・Respice 自身の拡張機能・`%LOCALAPPDATA%\Spotify\Respice` を削除します。Spicetify とほかの拡張機能はそのまま残ります(Spicetify ごと外すなら `spicetify restore` を実行します)。
+どれか1つで削除できます。
+
+- Windows の「設定」→「アプリ」→「インストールされているアプリ」で「Respice」をアンインストール
+- PowerShell で次を実行
+  ```powershell
+  irm https://raw.githubusercontent.com/haizarakun/Respice/main/uninstall.ps1 | iex
+  ```
+- `%LOCALAPPDATA%\Spotify\Respice\uninstall.bat` をダブルクリック
+
+常駐タスク・Respice 自身の拡張機能・`%LOCALAPPDATA%\Spotify\Respice` を削除します。Spicetify とほかの拡張機能はそのまま残ります(Spicetify ごと外すなら `spicetify restore` を実行します)。
 
 ## 間違って消しても大丈夫
 
@@ -105,6 +114,7 @@ PC を再起動しても、ログオン時に常駐タスクが自動で起動�
 | --- | --- |
 | `respice.ps1` | 本体。初回セットアップ・更新・修復・常駐監視をすべて担当 |
 | `respice.js` | Spotify 内で動く部分(確認・再接続・翻訳)。`respice.ps1` が自動で入れます |
+| `install.ps1` / `uninstall.ps1` | コマンド1行での導入 / 削除 |
 | `setup.bat` / `uninstall.bat` | ダブルクリックでセットアップ / アンインストール |
 | `run-hidden.vbs` | 常駐監視を画面なしで起動するランチャー |
 | `addons\` / `extensions.json` / `translations.json` / `settings.json` | 自分で入れたいもの・翻訳の追加 |
@@ -130,7 +140,7 @@ PC を再起動しても、ログオン時に常駐タスクが自動で起動�
 Respice keeps Spicetify and your extensions installed with no manual steps. When a Spotify update resets the client to normal, Respice re-applies Spicetify in the background and restores your previous extensions.
 
 - Setup (not as Administrator), run once: `irm https://raw.githubusercontent.com/haizarakun/Respice/main/install.ps1 | iex` in PowerShell, or download the ZIP and double-click `setup.bat`.
-- Uninstall: double-click `uninstall.bat`.
+- Uninstall: Windows Settings > Apps > Installed apps > Respice, or `irm https://raw.githubusercontent.com/haizarakun/Respice/main/uninstall.ps1 | iex`.
 - Add-ons: drop a `.js` (extension) or a folder with `manifest.json` + `index.js` (custom app) into `addons\`.
 - Windows only, Spotify desktop (non-Store). Spicetify may violate Spotify's Terms of Service; use at your own risk.
 - Not affiliated with Spotify or Spicetify. No telemetry.
