@@ -477,12 +477,21 @@ function Start-Watch {
         $localWatchers += $watcher
     }
 
-    $lastRun      = [datetime]::MinValue
-    $nextRepairAt = [datetime]::MinValue
-
     function Clear-PendingEvents {
         Get-Event -ErrorAction SilentlyContinue | Remove-Event -ErrorAction SilentlyContinue
     }
+
+    $lastRun      = [datetime]::MinValue
+    $nextRepairAt = [datetime]::MinValue
+
+    # Check once right away: after a PC restart, Spotify may have started (or updated itself)
+    # before this watcher was running, so no event would ever arrive for that.
+    Start-Sleep -Seconds $SettleSeconds
+    Invoke-Update
+    $lastRun = Get-Date
+    Start-Sleep -Seconds $SettleSeconds
+    Clear-PendingEvents
+
 
     while ($true) {
         $trigger = Wait-Event   # blocks here with no CPU use until something happens
