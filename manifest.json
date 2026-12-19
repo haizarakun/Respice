@@ -1,9 +1,9 @@
 {
   "name": "Respice",
-  "description": "Health check on every launch: verifies backmusic and your Marketplace extensions are loaded, and reconnects ones that are not.",
+  "description": "Keeps Spicetify and your extensions working: reconnects extensions that are not loaded, shows what was restored after Spotify updates, and translates other extensions into Japanese.",
   "preview": "preview.png",
   "main": "respice.js",
   "readme": "README.md",
   "authors": [{ "name": "haizarakun", "url": "https://github.com/haizarakun" }],
-  "tags": ["backmusic", "updater", "status"]
+  "tags": ["updater", "restore", "translation"]
 }

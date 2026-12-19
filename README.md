@@ -1,6 +1,6 @@
 # Respice
 
-Spicetify・[backmusic](https://github.com/rolandyangg/backmusic_extension)・自分で入れた拡張機能/カスタムアプリを、**何もしなくても常に入った状態に保つ**ツールです。Spotify が自動アップデートで通常版に戻っても、裏で自動的に Spicetify 入りに戻します。
+Spicetify と、自分で入れた拡張機能・カスタムアプリを、**何もしなくても常に入った状態に保つ**ツールです。Spotify が自動アップデートで通常版に戻っても、裏で自動的に Spicetify 入りに戻します。
 
 ## 使い方(最初の1回だけ)
 
@@ -8,7 +8,7 @@ Spicetify・[backmusic](https://github.com/rolandyangg/backmusic_extension)・�
 2. このリポジトリをダウンロードして展開します
 3. `setup.bat` をダブルクリックします(管理者として実行はしない)
 
-Spicetify が無ければ導入し、backmusic とアドオンを入れて適用し、常駐タスクを登録します。以後は全部自動です。途中で Spicetify のインストーラーから「Marketplace も入れるか」と聞かれたら、使うなら Y を選びます。
+Spicetify が無ければ導入し、アドオンを入れて適用し、常駐タスクを登録します。以後は全部自動です。途中で Spicetify のインストーラーから「Marketplace も入れるか」と聞かれたら、使うなら Y を選びます。
 
 PowerShell から実行する場合:
 
@@ -20,7 +20,7 @@ Spotify の中で動く拡張機能はファイルの書き換えやコマンド
 
 ## アンインストール
 
-`uninstall.bat` をダブルクリックします。常駐タスク・Respice 自身の拡張機能・`%LOCALAPPDATA%\Spotify\Respice` を削除します。Spicetify・backmusic・ほかの拡張機能はそのまま残ります(Spicetify ごと外すなら `spicetify restore` を実行します)。
+`uninstall.bat` をダブルクリックします。常駐タスク・Respice 自身の拡張機能・`%LOCALAPPDATA%\Spotify\Respice` を削除します。Spicetify とほかの拡張機能はそのまま残ります(Spicetify ごと外すなら `spicetify restore` を実行します)。
 
 ## 間違って消しても大丈夫
 
@@ -35,7 +35,6 @@ Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Spotify\Respice`(Sp
 
 - **通常の Spotify に戻ったら当て直す**:Spotify の更新でファイルが書き換わり、Spicetify が外れたら自動で `apply`(バックアップの不一致も `backup apply` で自動修復)
 - **過去の拡張機能を自動で戻す**:最後に適用できたときの拡張機能・カスタムアプリの一覧を覚えておき、当て直したときに欠けているものを登録し直してから適用(Marketplace から入れたものは Spotify 内の保存情報から自動で読み込まれます)
-- **backmusic の更新**:GitHub に新しいコミットがあれば入れ替え
 - **アドオンの自動導入・復元**:`addons\` に置いたものを導入し、外れたり消えたりしても入れ直す
 - **URL から拡張機能を取得**:`extensions.json` に書いた拡張機能を、更新があれば取り直す
 - **拡張機能の再接続**:Marketplace から入れて読み込まれていない拡張機能を Spotify 内で読み込み直す
@@ -95,23 +94,22 @@ Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Spotify\Respice`(Sp
 
 ## 外部への通信と収集する情報
 
-- 通信するのは GitHub(backmusic の更新確認・ダウンロード)、Spicetify のインストーラー、`extensions.json` に書いた URL だけです
+- 通信するのは Spicetify のインストーラー(未導入のときだけ)と、`extensions.json` に書いた URL だけです
 - 利用状況などの情報は一切送信しません。ログは自分の PC(`respice.log`)にだけ残ります
 
 ## 免責
 
-- Respice は Spotify・Spicetify・backmusic の公式ツールではなく、それぞれの開発元とは関係ありません
-- backmusic は Respice に同梱しておらず、使う人の PC が作者の GitHub から直接ダウンロードします
+- Respice は Spotify・Spicetify の公式ツールではなく、それぞれの開発元とは関係ありません
 
 ## English
 
-Respice keeps Spicetify, [backmusic](https://github.com/rolandyangg/backmusic_extension) and your extensions installed with no manual steps. When a Spotify update resets the client to normal, Respice re-applies Spicetify in the background and restores your previous extensions.
+Respice keeps Spicetify and your extensions installed with no manual steps. When a Spotify update resets the client to normal, Respice re-applies Spicetify in the background and restores your previous extensions.
 
 - Setup: double-click `setup.bat` (not as Administrator). Run once; everything is automatic afterwards.
 - Uninstall: double-click `uninstall.bat`.
 - Add-ons: drop a `.js` (extension) or a folder with `manifest.json` + `index.js` (custom app) into `addons\`.
 - Windows only, Spotify desktop (non-Store). Spicetify may violate Spotify's Terms of Service; use at your own risk.
-- Not affiliated with Spotify, Spicetify or backmusic. No telemetry.
+- Not affiliated with Spotify or Spicetify. No telemetry.
 
 ## ライセンス
 

@@ -1,4 +1,4 @@
-# Respice: keeps Spicetify, backmusic and your add-ons installed, with no manual steps.
+# Respice: keeps Spicetify and your extensions / custom apps installed, with no manual steps.
 #
 #   powershell -ExecutionPolicy Bypass -File respice.ps1            first-time setup (does everything)
 #   powershell -ExecutionPolicy Bypass -File respice.ps1 -Mode update   check and repair once
@@ -14,8 +14,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Repo      = 'rolandyangg/backmusic_extension'
-$AppName   = 'backmusic'
 $TaskName  = 'respice'
 $Root      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $StateFile = Join-Path $Root 'state.json'
@@ -224,38 +222,6 @@ function Sync-RemoteExtensions([string]$SpicetifyPath, [string]$UserData, [hasht
     return $changed
 }
 
-function Test-AppRegistered([string]$SpicetifyPath) {
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        $value = (& $SpicetifyPath config custom_apps 2>$null | Out-String)
-        return (($value -split '[|\s]+') -contains $AppName)
-    }
-    finally {
-        $ErrorActionPreference = $previous
-    }
-}
-
-function Write-Notice([string]$SpicetifyPath, [string]$UserData) {
-    # Writes a tiny extension that hands this run's results to respice.js, which shows them
-    # as a notice in Spotify once (e.g. "re-applied Spicetify and restored 3 extensions").
-    $notice = [ordered]@{
-        id        = (Get-Date).ToString('yyyyMMddHHmmss')
-        reapplied = $script:Notice.reapplied
-        restored  = @($script:Notice.restored | Where-Object { $_ -notlike 'respice*' -and $_ -notlike 'backmusic-auto*' } | Select-Object -Unique)
-        installed = @($script:Notice.installed | Select-Object -Unique)
-    }
-    if (-not ($notice.reapplied -or $notice.restored.Count -or $notice.installed.Count)) { return }
-
-    $json   = $notice | ConvertTo-Json -Compress
-    $script = "window.__respiceNotice = $json;"
-    $target = Join-Path $UserData 'Extensions\respice-notice.js'
-    [IO.File]::WriteAllText($target, $script, (New-Object Text.UTF8Encoding $false))
-    if ((Get-SpicetifyList $SpicetifyPath 'extensions') -notcontains 'respice-notice.js') {
-        Invoke-Spicetify $SpicetifyPath @('config', 'extensions', 'respice-notice.js') | Out-Null
-    }
-}
-
 function Restore-RememberedItems([string]$SpicetifyPath, [hashtable]$State) {
     # Re-registers every extension and custom app that was enabled at the last successful apply,
     # so a Spotify update or a reset config never drops what you had. Returns $true when it restored any.
@@ -274,10 +240,9 @@ function Restore-RememberedItems([string]$SpicetifyPath, [hashtable]$State) {
 }
 
 function Invoke-ApplyWithRepair([string]$SpicetifyPath) {
-    # Register, apply, and verify. When apply fails, try the repair commands in order:
+    # Apply. When apply fails, try the repair commands in order:
     #   backup apply          - after a Spotify update the old backup no longer matches, so take a new one
     #   restore backup apply  - when Spotify is still patched and the backup is valid
-    Invoke-Spicetify $SpicetifyPath @('config', 'custom_apps', $AppName) | Out-Null
     $exitCode = Invoke-Spicetify $SpicetifyPath @('apply')
     foreach ($repair in @(@('backup', 'apply'), @('restore', 'backup', 'apply'))) {
         if ($exitCode -eq 0) { break }
@@ -285,7 +250,6 @@ function Invoke-ApplyWithRepair([string]$SpicetifyPath) {
         $exitCode = Invoke-Spicetify $SpicetifyPath $repair
     }
     if ($exitCode -ne 0) { throw "spicetify apply failed (exit $exitCode)." }
-    if (-not (Test-AppRegistered $SpicetifyPath)) { throw "$AppName is not registered after apply." }
 }
 
 # ==================== protected copy ====================
@@ -338,33 +302,22 @@ function Invoke-Update([switch]$AllowInstall) {
         }
 
         # Remembered from the last successful apply: versions, and every enabled extension / custom app
-        $state = @{ sha = ''; spotify = ''; extensions = @(); custom_apps = @() }
+        $state = @{ spotify = ''; extensions = @(); custom_apps = @() }
         if (Test-Path $StateFile) {
             $saved = Get-Content $StateFile -Raw | ConvertFrom-Json
-            $state.sha         = [string]$saved.sha
             $state.spotify     = [string]$saved.spotify
             $state.extensions  = @($saved.extensions)
             $state.custom_apps = @($saved.custom_apps)
         }
 
-        # Latest commit of the default branch
-        $headers   = @{ 'User-Agent' = 'respice-updater' }
-        # Offline or rate-limited: keep the known version, so repairs still run
-        try   { $latestSha = (Invoke-RestMethod "https://api.github.com/repos/$Repo/commits/HEAD" -Headers $headers).sha }
-        catch { $latestSha = $state.sha; Write-Log "GitHub not reachable; skipped the backmusic update check" }
-        if (-not $latestSha) { throw 'GitHub not reachable and backmusic was never installed.' }
+        $headers = @{ 'User-Agent' = 'respice' }
         $spotifyVersion = Get-SpotifyVersion
 
         $userData = (& $spicetify path userdata | Select-Object -First 1).Trim()
-        $appDir   = Join-Path $userData "CustomApps\$AppName"
-        $appMissing = -not ((Test-Path (Join-Path $appDir 'manifest.json')) -and (Test-Path (Join-Path $appDir 'index.js')))
-
-        $repoChanged    = $latestSha -ne $state.sha
         $spotifyChanged = $spotifyVersion -ne $state.spotify
 
-        # Health check: is Spotify still patched (not back to normal) and the app still registered?
-        $patchLost  = -not (Test-SpotifyPatched)
-        $unregistered = -not (Test-AppRegistered $spicetify)
+        # Health check: is Spotify still patched (not back to normal)?
+        $patchLost = -not (Test-SpotifyPatched)
 
         $itemsRestored = Restore-RememberedItems $spicetify $state
 
@@ -374,32 +327,11 @@ function Invoke-Update([switch]$AllowInstall) {
         $addonsChanged     = Sync-Addons $spicetify $userData
         $extensionsChanged = $ownChanged -or $remoteChanged -or $addonsChanged -or $itemsRestored
 
-        if (-not ($Force -or $repoChanged -or $spotifyChanged -or $appMissing -or $patchLost -or $unregistered -or $extensionsChanged)) {
-            Write-Log "Up to date and healthy ($($latestSha.Substring(0,7)))."
+        if (-not ($Force -or $spotifyChanged -or $patchLost -or $extensionsChanged)) {
+            Write-Log "Up to date and healthy."
             return
         }
-        Write-Log "Needs apply: force=$Force repo=$repoChanged spotify=$spotifyChanged missing=$appMissing patchLost=$patchLost unregistered=$unregistered extensions=$extensionsChanged"
-
-        # Download and extract the repository snapshot
-        if ($Force -or $repoChanged -or $appMissing) {
-            $tmp = Join-Path ([IO.Path]::GetTempPath()) "backmusic-$([guid]::NewGuid().ToString('N'))"
-            New-Item -ItemType Directory -Path $tmp | Out-Null
-            try {
-                $zip = Join-Path $tmp 'repo.zip'
-                Invoke-WebRequest -UseBasicParsing "https://github.com/$Repo/archive/$latestSha.zip" -OutFile $zip -Headers $headers
-                Expand-Archive -Path $zip -DestinationPath $tmp -Force
-                $src = Get-ChildItem $tmp -Directory | Select-Object -First 1
-                foreach ($file in 'manifest.json', 'index.js') {
-                    if (-not (Test-Path (Join-Path $src.FullName $file))) { throw "$file not found in repository." }
-                }
-                New-Item -ItemType Directory -Path $appDir -Force | Out-Null
-                Copy-Item (Join-Path $src.FullName 'manifest.json'), (Join-Path $src.FullName 'index.js') -Destination $appDir -Force
-            }
-            finally {
-                Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-            }
-            Write-Log "Deployed $($latestSha.Substring(0,7)) to $appDir"
-        }
+        Write-Log "Needs apply: force=$Force spotify=$spotifyChanged patchLost=$patchLost extensions=$extensionsChanged"
 
         # Apply (Spotify is restarted by Spicetify), with a notice of what was done
         $script:Notice.reapplied = $patchLost -or $spotifyChanged
@@ -407,7 +339,6 @@ function Invoke-Update([switch]$AllowInstall) {
         Invoke-ApplyWithRepair $spicetify
 
         @{
-            sha         = $latestSha
             spotify     = $spotifyVersion
             extensions  = @(Get-SpicetifyList $spicetify 'extensions')
             custom_apps = @(Get-SpicetifyList $spicetify 'custom_apps')
@@ -521,7 +452,7 @@ function Test-Administrator {
 
 function Uninstall-Respice {
     # Removes the task, the watcher, Respice's own extensions, and the protected copy.
-    # Spicetify, backmusic and your other extensions are left as they are.
+    # Spicetify and your other extensions are left as they are.
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Stop-Watcher
 
@@ -541,7 +472,7 @@ function Uninstall-Respice {
     if (Test-Path $InstallDir) {
         Start-Process cmd.exe -WindowStyle Hidden -ArgumentList "/c timeout /t 3 >nul & rmdir /s /q `"$InstallDir`""
     }
-    Write-Host 'Respice was removed. Spicetify, backmusic and your other extensions were left as they are.'
+    Write-Host 'Respice was removed. Spicetify and your other extensions were left as they are.'
 }
 
 function Register-WatchTask {
