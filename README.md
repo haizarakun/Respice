@@ -16,11 +16,11 @@ Spicetify が無ければ導入し、backmusic とアドオンを入れて適用
 
 ## 間違って消しても大丈夫
 
-Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Respice`(普段は見えない場所)にコピーし、以後はそこから動きます。
+Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Spotify\Respice`(Spotify のデータの隣。Spotify のアップデートでは消えません)にコピーし、以後はそこから動きます。
 
 - セットアップしたフォルダを消したり移動したりしても、Respice は止まりません
 - セットアップしたフォルダの `addons\`・`extensions.json`・`translations.json` に追加・変更したものは、自動でそちらにもコピーされます
-- 元のフォルダで間違って消したものは、コピー先からは消えません(本当に外したいときは `%LOCALAPPDATA%\Respice\addons` から消します)
+- 元のフォルダで間違って消したものは、コピー先からは消えません(本当に外したいときは `%LOCALAPPDATA%\Spotify\Respice\addons` から消します)
 - Spicetify 側の拡張機能ファイルが消されたときも、コピー先から自動で入れ直します
 
 ## 自動でやること
@@ -77,7 +77,7 @@ Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Respice`(普段は�
 | `respice.js` | Spotify 内で動く部分(確認・再接続・翻訳)。`respice.ps1` が自動で入れます |
 | `run-hidden.vbs` | 常駐監視を画面なしで起動するランチャー |
 | `addons\` / `extensions.json` / `translations.json` | 自分で入れたいもの・翻訳の追加 |
-| `%LOCALAPPDATA%\Respice\respice.log` | ログ |
+| `%LOCALAPPDATA%\Spotify\Respice\respice.log` | ログ |
 
 ## 制約
 

@@ -22,7 +22,7 @@ $LogFile   = Join-Path $Root 'respice.log'
 # Respice runs from its own protected copy, so deleting or moving the folder you downloaded breaks nothing.
 # The folder you set it up from (the "source") is remembered; anything you add or change there is
 # copied into the protected copy automatically. Deleting something in the source never deletes it here.
-$InstallDir  = Join-Path $env:LOCALAPPDATA 'Respice'
+$InstallDir  = Join-Path $env:LOCALAPPDATA 'Spotify\Respice'   # next to Spotify's data; Spotify updates leave it alone
 $SourceFile  = Join-Path $InstallDir 'source.txt'
 $ProgramFiles = 'respice.ps1', 'respice.js', 'run-hidden.vbs', 'README.md', 'LICENSE'
 $UserFiles    = 'extensions.json', 'translations.json'
