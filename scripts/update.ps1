@@ -44,7 +44,9 @@ function Invoke-Spicetify([string]$SpicetifyPath, [string[]]$Arguments) {
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & $SpicetifyPath @Arguments 2>&1 | ForEach-Object { Write-Log "spicetify: $_" }
+        & $SpicetifyPath @Arguments 2>&1 | ForEach-Object { "$_".Trim() } |
+            Where-Object { $_ -and $_ -notmatch '^[-\\|/] ' -and $_ -ne 'System.Management.Automation.RemoteException' } |
+            ForEach-Object { Write-Log "spicetify: $_" }
         return $LASTEXITCODE
     }
     finally {
@@ -58,6 +60,31 @@ function Test-SpotifyPatched {
     $index = Join-Path $env:APPDATA 'Spotify\Apps\xpui\index.html'
     if (-not (Test-Path $index)) { return $false }
     return [bool](Select-String -Path $index -Pattern 'spicetifyWrapper' -SimpleMatch -Quiet)
+}
+
+function Install-SelfExtension([string]$SpicetifyPath, [string]$UserData) {
+    # Installs this repository's own extension (backmusic-auto.js) from the local copy,
+    # so it works without Marketplace. Returns $true when the file or registration changed.
+    $source = Join-Path (Split-Path -Parent $Root) 'backmusic-auto.js'
+    if (-not (Test-Path $source)) { return $false }
+
+    $extDir = Join-Path $UserData 'Extensions'
+    $target = Join-Path $extDir 'backmusic-auto.js'
+    New-Item -ItemType Directory -Path $extDir -Force | Out-Null
+    $changed = $false
+
+    if (-not (Test-Path $target) -or ((Get-FileHash $source).Hash -ne (Get-FileHash $target).Hash)) {
+        Copy-Item $source $target -Force
+        Write-Log 'Extension updated: backmusic-auto.js (local)'
+        $changed = $true
+    }
+    $registered = (& $SpicetifyPath config extensions 2>$null | Out-String) -split '[|\s]+'
+    if ($registered -notcontains 'backmusic-auto.js') {
+        Invoke-Spicetify $SpicetifyPath @('config', 'extensions', 'backmusic-auto.js') | Out-Null
+        Write-Log 'Extension registered: backmusic-auto.js'
+        $changed = $true
+    }
+    return $changed
 }
 
 function Sync-Extensions([string]$SpicetifyPath, [string]$UserData, [hashtable]$Headers) {
@@ -159,7 +186,8 @@ try {
     # Health check: is Spotify still patched (not back to normal) and the app still registered?
     $patchLost  = -not (Test-SpotifyPatched)
     $unregistered = -not (Test-AppRegistered $spicetify)
-    $extensionsChanged = Sync-Extensions $spicetify $userData $headers
+    $selfChanged       = Install-SelfExtension $spicetify $userData
+    $extensionsChanged = (Sync-Extensions $spicetify $userData $headers) -or $selfChanged
 
     if (-not ($Force -or $repoChanged -or $spotifyChanged -or $appMissing -or $patchLost -or $unregistered -or $extensionsChanged)) {
         Write-Log "Up to date and healthy ($($latestSha.Substring(0,7)))."
