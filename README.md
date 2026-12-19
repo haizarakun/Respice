@@ -36,7 +36,8 @@ Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify 
 | --- | --- |
 | `scripts/update.ps1` | 導入・更新・健全性チェック・自動修復の本体 |
 | `scripts/watch.ps1` | Spotify の起動と、起動中に通常の Spotify へ戻ったことを検知して `update.ps1` を呼ぶ常駐スクリプト |
-| `scripts/register-task.ps1` | ログオン時に `watch.ps1` を起動するタスク `backmusic-auto` を登録 |
+| `scripts/run-hidden.vbs` | `watch.ps1` をウィンドウなしで起動するランチャー(黒い画面を出さないため) |
+| `scripts/register-task.ps1` | ログオン時に `run-hidden.vbs` 経由で `watch.ps1` を起動するタスク `backmusic-auto` を登録 |
 | `scripts/extensions.json` | 自動取得・自動更新する拡張機能の一覧(`name` と `.js` の直リンク `url`) |
 | `scripts/install.ps1` | 初回の全部入りセットアップ(`update.ps1 -Force` + タスク登録) |
 
