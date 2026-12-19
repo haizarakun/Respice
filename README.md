@@ -14,6 +14,15 @@ powershell -ExecutionPolicy Bypass -File respice.ps1
 
 Spicetify が無ければ導入し、backmusic とアドオンを入れて適用し、常駐タスクを登録します。以後は全部自動です。
 
+## 間違って消しても大丈夫
+
+Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Respice`(普段は見えない場所)にコピーし、以後はそこから動きます。
+
+- セットアップしたフォルダを消したり移動したりしても、Respice は止まりません
+- セットアップしたフォルダの `addons\`・`extensions.json`・`translations.json` に追加・変更したものは、自動でそちらにもコピーされます
+- 元のフォルダで間違って消したものは、コピー先からは消えません(本当に外したいときは `%LOCALAPPDATA%\Respice\addons` から消します)
+- Spicetify 側の拡張機能ファイルが消されたときも、コピー先から自動で入れ直します
+
 ## 自動でやること
 
 - **通常の Spotify に戻ったら当て直す**:Spotify の更新でファイルが書き換わり、Spicetify が外れたら自動で `apply`(バックアップの不一致も `backup apply` で自動修復)
@@ -68,7 +77,7 @@ Spicetify が無ければ導入し、backmusic とアドオンを入れて適用
 | `respice.js` | Spotify 内で動く部分(確認・再接続・翻訳)。`respice.ps1` が自動で入れます |
 | `run-hidden.vbs` | 常駐監視を画面なしで起動するランチャー |
 | `addons\` / `extensions.json` / `translations.json` | 自分で入れたいもの・翻訳の追加 |
-| `respice.log` | ログ |
+| `%LOCALAPPDATA%\Respice\respice.log` | ログ |
 
 ## 制約
 

@@ -19,6 +19,14 @@ $Root      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $StateFile = Join-Path $Root 'state.json'
 $LogFile   = Join-Path $Root 'respice.log'
 
+# Respice runs from its own protected copy, so deleting or moving the folder you downloaded breaks nothing.
+# The folder you set it up from (the "source") is remembered; anything you add or change there is
+# copied into the protected copy automatically. Deleting something in the source never deletes it here.
+$InstallDir  = Join-Path $env:LOCALAPPDATA 'Respice'
+$SourceFile  = Join-Path $InstallDir 'source.txt'
+$ProgramFiles = 'respice.ps1', 'respice.js', 'run-hidden.vbs', 'README.md', 'LICENSE'
+$UserFiles    = 'extensions.json', 'translations.json'
+
 # What this run did, shown inside Spotify as a notice after the apply (see Write-Notice)
 $script:Notice = @{ reapplied = $false; restored = @(); installed = @() }
 
@@ -278,12 +286,46 @@ function Invoke-ApplyWithRepair([string]$SpicetifyPath) {
     if (-not (Test-AppRegistered $SpicetifyPath)) { throw "$AppName is not registered after apply." }
 }
 
+# ==================== protected copy ====================
+
+function Copy-IfNewer([string]$Source, [string]$Target) {
+    # Copies when the target is missing or older. Returns $true when it copied.
+    if ((Test-Path $Target) -and ((Get-Item $Source).LastWriteTimeUtc -le (Get-Item $Target).LastWriteTimeUtc)) { return $false }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $Target) -Force | Out-Null
+    Copy-Item $Source $Target -Force
+    return $true
+}
+
+function Sync-FromSource([string]$SourceDir) {
+    # Brings new or changed files from the source folder into the protected copy.
+    # Nothing is ever deleted here, so an accidental delete in the source loses nothing.
+    if (-not $SourceDir -or -not (Test-Path $SourceDir) -or ($SourceDir -eq $InstallDir)) { return }
+    foreach ($name in $ProgramFiles + $UserFiles) {
+        $from = Join-Path $SourceDir $name
+        if ((Test-Path $from) -and (Copy-IfNewer $from (Join-Path $InstallDir $name))) { Write-Log "Copied from source: $name" }
+    }
+    $addons = Join-Path $SourceDir 'addons'
+    if (Test-Path $addons) {
+        foreach ($file in (Get-ChildItem $addons -File -Recurse)) {
+            $relative = $file.FullName.Substring($addons.Length + 1)
+            if (Copy-IfNewer $file.FullName (Join-Path $InstallDir "addons\$relative")) { Write-Log "Copied from source: addons\$relative" }
+        }
+    }
+}
+
+function Get-SourceDir {
+    if (Test-Path $SourceFile) { return (Get-Content $SourceFile -Raw).Trim() }
+    return $null
+}
+
 # ==================== update: check, install and repair once ====================
 
 # -AllowInstall lets it install Spicetify when missing. The installer asks questions, so only setup
 # (an interactive window) passes it; the hidden watcher must never wait for input.
 function Invoke-Update([switch]$AllowInstall) {
     try {
+        Sync-FromSource (Get-SourceDir)
+
         $spicetify = Get-SpicetifyPath
         if (-not $spicetify) {
             if (-not $AllowInstall) { throw 'Spicetify not found. Run "respice.ps1" once in a normal PowerShell window.' }
@@ -404,14 +446,16 @@ function Start-Watch {
 
     # Drop-in files: a new or changed add-on, URL list or translation table is installed right away
     $localWatchers = @()
-    foreach ($folder in 'addons', '.') {
-        $path = Join-Path $Root $folder
+    $watchRoots = @($Root) + @(Get-SourceDir | Where-Object { $_ -and (Test-Path $_) -and $_ -ne $Root })
+    foreach ($folder in ($watchRoots | ForEach-Object { (Join-Path $_ 'addons'), $_ })) {
+        $path = $folder
         if (-not (Test-Path $path)) { continue }
         $watcher = New-Object System.IO.FileSystemWatcher $path
-        $watcher.IncludeSubdirectories = ($folder -ne '.')
-        if ($folder -eq '.') { $watcher.Filter = '*.json' }   # extensions.json, translations.json (not state.json: see below)
+        $isAddons = (Split-Path -Leaf $folder) -eq 'addons'
+        $watcher.IncludeSubdirectories = $isAddons
+        if (-not $isAddons) { $watcher.Filter = '*.json' }   # extensions.json, translations.json (not state.json: see below)
         foreach ($kind in 'Changed', 'Created', 'Renamed') {
-            Register-ObjectEvent $watcher $kind -SourceIdentifier "Local$($folder.Trim('.'))$kind" | Out-Null
+            Register-ObjectEvent $watcher $kind -SourceIdentifier "Local$($localWatchers.Count)$kind" | Out-Null
         }
         $watcher.EnableRaisingEvents = $true
         $localWatchers += $watcher
@@ -480,12 +524,22 @@ function Register-WatchTask {
 
 switch ($Mode) {
     'setup' {
+        if ($Root -ne $InstallDir) {
+            # First copy everything into the protected folder, remember this folder as the source, and continue from there
+            New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+            Set-Content -Path $SourceFile -Value $Root -Encoding UTF8
+            Sync-FromSource $Root
+            & (Join-Path $InstallDir 'respice.ps1') -Mode setup
+            return
+        }
         $Force = $true
         $spicetifyPath = Get-SpicetifyPath
         if ($spicetifyPath) { Remove-OldVersion $spicetifyPath }
         Invoke-Update -AllowInstall
         Register-WatchTask
-        Write-Host "Done. Everything is automatic from now on. Log: $LogFile"
+        Write-Host "Done. Everything is automatic from now on."
+        Write-Host "Respice runs from $InstallDir (safe even if you delete the folder you set it up from)."
+        Write-Host "Log: $LogFile"
     }
     'update' { Invoke-Update }
     'watch'  { Start-Watch }
