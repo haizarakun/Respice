@@ -1,19 +1,9 @@
-# One-time setup: installs Spicetify (if missing) + backmusic, then registers a logon task that runs watch.ps1.
+# One-time setup: installs Spicetify (if missing) + backmusic, then registers the logon task.
 # Run (not as Administrator):  powershell -ExecutionPolicy Bypass -File install.ps1
 $ErrorActionPreference = 'Stop'
-$Root     = Split-Path -Parent $MyInvocation.MyCommand.Path
-$TaskName = 'backmusic-auto'
+$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-& (Join-Path $Root 'update.ps1') -Force
+& (Join-Path $Root 'update.ps1') -Force -AllowInstall
+& (Join-Path $Root 'register-task.ps1')
 
-$watch   = Join-Path $Root 'watch.ps1'
-$action  = New-ScheduledTaskAction -Execute 'powershell.exe' `
-           -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$watch`""
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-            -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
-Start-ScheduledTask -TaskName $TaskName
-
-Write-Host "Done. backmusic is installed and '$TaskName' now watches Spotify. Log: $(Join-Path $Root 'update.log')"
+Write-Host "Done. Log: $(Join-Path $Root 'update.log')"

@@ -9,6 +9,7 @@
 // because an extension running inside Spotify cannot write files or run commands.
 (async function backmusicAuto() {
     const BACKMUSIC_REPO = "rolandyangg/backmusic_extension";
+    const BACKMUSIC_APP_NAME = "backmusic";
     const BACKMUSIC_ROUTE = "/backmusic";
     const LAST_SEEN_SHA_KEY = "backmusic-auto:last-seen-sha";
     const MARKETPLACE_LIST_KEY = "marketplace:installed-extensions";
@@ -33,7 +34,10 @@
 
     // ---------- backmusic app ----------
 
+    // Prefer Spicetify's own config; fall back to the sidebar link when the config is unavailable.
     function isBackmusicApplied() {
+        const customApps = Spicetify.Config && Spicetify.Config.custom_apps;
+        if (Array.isArray(customApps)) return customApps.includes(BACKMUSIC_APP_NAME);
         return Boolean(document.querySelector(`a[href="${BACKMUSIC_ROUTE}"]`));
     }
 
@@ -46,13 +50,19 @@
         return false;
     }
 
+    // Returns null when GitHub cannot be reached (offline, rate limit), so other checks still run.
     async function fetchLatestBackmusicSha() {
-        const response = await fetch(`https://api.github.com/repos/${BACKMUSIC_REPO}/commits/HEAD`);
-        if (!response.ok) throw new Error(`GitHub API returned ${response.status}`);
-        return (await response.json()).sha;
+        try {
+            const response = await fetch(`https://api.github.com/repos/${BACKMUSIC_REPO}/commits/HEAD`);
+            if (!response.ok) return null;
+            return (await response.json()).sha;
+        } catch {
+            return null;
+        }
     }
 
     // Returns a list of human-readable problems (empty when healthy).
+    // An update is reported once per new GitHub commit; the PowerShell task applies it on the next start.
     async function checkBackmusic() {
         const problems = [];
         const applied = await waitForBackmusicApp();
@@ -61,10 +71,10 @@
 
         if (!applied) {
             problems.push("backmusic is not applied (run scripts/install.ps1 once; the task repairs it on the next start)");
-        } else if (lastSeenSha && lastSeenSha !== latestSha) {
+        } else if (latestSha && lastSeenSha && lastSeenSha !== latestSha) {
             problems.push("backmusic has an update (the auto-update task applies it on the next Spotify start)");
         }
-        if (applied) localStorage.setItem(LAST_SEEN_SHA_KEY, latestSha);
+        if (applied && latestSha) localStorage.setItem(LAST_SEEN_SHA_KEY, latestSha);
         return problems;
     }
 
@@ -86,14 +96,23 @@
             .map((key) => ({ key, record: readJson(key) }));
     }
 
+    // Compares by file path only, so the same script served from another host or CDN still counts as loaded.
+    function scriptPathOf(url) {
+        try {
+            return new URL(url, location.href).pathname.split("/").slice(-2).join("/");
+        } catch {
+            return url.split("?")[0];
+        }
+    }
+
     function isScriptLoaded(url) {
-        const bareUrl = url.split("?")[0];
-        return [...document.scripts].some((script) => script.src && script.src.split("?")[0] === bareUrl);
+        const targetPath = scriptPathOf(url);
+        return [...document.scripts].some((script) => script.src && scriptPathOf(script.src) === targetPath);
     }
 
     async function isReachable(url) {
         try {
-            const response = await fetch(url, { cache: "no-store" });
+            const response = await fetch(url, { method: "HEAD", cache: "no-store" });
             return response.ok;
         } catch {
             return false;

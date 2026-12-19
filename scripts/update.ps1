@@ -1,6 +1,8 @@
 # Installs/updates the backmusic Spicetify custom app from GitHub and applies it when needed.
 # Applies when: the repo has a new commit, Spotify itself was updated, or -Force is given.
-param([switch]$Force)
+# -AllowInstall lets it install Spicetify when missing. The installer asks questions, so only
+# pass it from an interactive window (install.ps1); the hidden watcher must never wait for input.
+param([switch]$Force, [switch]$AllowInstall)
 
 $ErrorActionPreference = 'Stop'
 $Repo      = 'rolandyangg/backmusic_extension'
@@ -81,7 +83,13 @@ function Invoke-ApplyWithRepair([string]$SpicetifyPath) {
 
 try {
     $spicetify = Get-SpicetifyPath
-    if (-not $spicetify) { $spicetify = Install-Spicetify }
+    if (-not $spicetify) {
+        if (-not $AllowInstall) { throw 'Spicetify not found. Run scripts\install.ps1 once in a normal PowerShell window.' }
+        $spicetify = Install-Spicetify
+    }
+    if (-not (Get-SpotifyVersion)) {
+        throw 'Spotify desktop (non-Store) not found in %APPDATA%\Spotify. The Microsoft Store edition is not supported.'
+    }
 
     $state = @{ sha = ''; spotify = ''; xpui = '' }
     if (Test-Path $StateFile) {

@@ -10,6 +10,8 @@ Spotify を開いて15秒後と、その後10分ごとに次を確認します�
 - Marketplace から入れた各拡張機能について、保存情報が壊れていないか、スクリプトのURLに繋がるか、実際に読み込まれているか
 - 読み込まれていないがURLには繋がる拡張機能は、スクリプトを再注入して再接続します(Marketplace がスクリプトタグで読み込んでいると確認できた場合のみ。二重実行を避けるため)
 
+「更新あり」の通知は新しいコミットごとに1回だけ出ます(適用は次回の Spotify 起動時に常駐タスクが行います)。GitHub に繋がらないときは更新確認だけを省き、拡張機能のチェックは続けます。
+
 プロフィールメニューの「backmusic-auto: check now」で、いつでも手動確認できます。
 
 インストールは Marketplace の Extensions タブで「backmusic-auto」を探して追加します。
@@ -18,7 +20,7 @@ Spotify を開いて15秒後と、その後10分ごとに次を確認します�
 
 Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify apply` を実行できません。そのため適用処理は Windows 側のスクリプトで行います。
 
-- Spicetify が無ければ自動で導入し、backmusic を `CustomApps` に配置して `spicetify apply` まで実行
+- Spicetify が無ければ `install.ps1` 実行時に導入し(常駐タスクからは導入せず、ログに記録するだけ)、backmusic を `CustomApps` に配置して `spicetify apply` まで実行
 - Spotify の起動を常駐タスクが検知し、起動のたびに更新を確認
 - 次のいずれかを検知したときだけ更新・再適用(Spotify の再起動は更新時のみ)
   - backmusic の GitHub に新しいコミットがある
@@ -45,12 +47,12 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 
 ## 制約
 
-- Windows 専用。Spotify デスクトップ版と Spicetify が対象です。
+- Windows 専用。Spotify デスクトップ版(公式サイト版)と Spicetify が対象です。Microsoft Store 版は非対応です。
 - Spicetify は Spotify の利用規約に抵触するおそれがあります。自己責任で使用してください。
 - 更新が走った回は Spotify が一度再起動します。
 
 ## ライセンス
 
-Source-Available License (View Only)。閲覧と学習のみ可で、コピー・改変・再配布・フォークの公開・あらゆる利用に事前許可が必要です。詳細は [LICENSE](LICENSE) を参照してください。
+独自ライセンス(個人利用のみ可)。自分の環境へのインストールと個人での利用は自由です。コピー・改変・再配布・フォークの公開・商用利用には事前許可が必要です。詳細は [LICENSE](LICENSE) を参照してください。
 
 Copyright (c) 2026 haizarakun. All rights reserved.
