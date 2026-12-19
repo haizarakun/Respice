@@ -10,7 +10,7 @@
 // because an extension running inside Spotify cannot write files or run commands.
 (async function respice() {
     const MARKETPLACE_LIST_KEY = "marketplace:installed-extensions";
-    const OWN_KEY_FRAGMENTS = ["respice", "backmusic-auto"];
+    const OWN_KEY_FRAGMENTS = ["respice"];
     const STARTUP_GRACE_MS = 15000;
     const RECHECK_INTERVAL_MS = 10 * 60 * 1000;
 

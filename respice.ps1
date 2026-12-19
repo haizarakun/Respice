@@ -289,7 +289,7 @@ function Write-Notice([string]$SpicetifyPath, [string]$UserData) {
     $notice = [ordered]@{
         id        = (Get-Date).ToString('yyyyMMddHHmmss')
         reapplied = $script:Notice.reapplied
-        restored  = @($script:Notice.restored | Where-Object { $_ -notlike 'respice*' -and $_ -notlike 'backmusic-auto*' } | Select-Object -Unique)
+        restored  = @($script:Notice.restored | Where-Object { $_ -notlike 'respice*' } | Select-Object -Unique)
         installed = @($script:Notice.installed | Select-Object -Unique)
         found     = @($script:Notice.found | Select-Object -Unique)
     }
@@ -508,23 +508,10 @@ function Start-Watch {
 
 # ==================== setup: first run ====================
 
-function Remove-OldVersion([string]$SpicetifyPath) {
-    # Cleans up what the previous name (backmusic-auto) installed: its logon task and its extension files
-    Unregister-ScheduledTask -TaskName 'backmusic-auto' -Confirm:$false -ErrorAction SilentlyContinue
-    $userData = (& $SpicetifyPath path userdata | Select-Object -First 1).Trim()
-    foreach ($old in 'backmusic-auto.js', 'backmusic-auto-notice.js') {
-        if ((Get-SpicetifyList $SpicetifyPath 'extensions') -contains $old) {
-            Invoke-Spicetify $SpicetifyPath @('config', 'extensions', "$old-") | Out-Null
-            Write-Log "Removed old extension: $old"
-        }
-        Remove-Item (Join-Path $userData "Extensions\$old") -Force -ErrorAction SilentlyContinue
-    }
-}
-
 function Stop-Watcher {
-    # Stops a running background watcher (current or older name)
+    # Stops a running background watcher
     Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
-        Where-Object { $_.CommandLine -match 'watch' -and $_.CommandLine -match 'respice|backmusic-auto|watch\.ps1' -and $_.ProcessId -ne $PID } |
+        Where-Object { $_.CommandLine -match 'watch' -and $_.CommandLine -match 'respice' -and $_.ProcessId -ne $PID } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
@@ -590,8 +577,6 @@ switch ($Mode) {
             return
         }
         $Force = $true
-        $spicetifyPath = Get-SpicetifyPath
-        if ($spicetifyPath) { Remove-OldVersion $spicetifyPath }
         Invoke-Update -AllowInstall
         Register-WatchTask
         Write-Host "Done. Everything is automatic from now on."

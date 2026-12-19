@@ -2,19 +2,24 @@
 
 Spicetify と、自分で入れた拡張機能・カスタムアプリを、**何もしなくても常に入った状態に保つ**ツールです。Spotify が自動アップデートで通常版に戻っても、裏で自動的に Spicetify 入りに戻します。
 
-## 使い方(最初の1回だけ)
+## 導入(最初の1回だけ)
 
-1. Spotify デスクトップ版(公式サイト版)を入れておきます
-2. このリポジトリをダウンロードして展開します
-3. `setup.bat` をダブルクリックします(管理者として実行はしない)
+Spotify デスクトップ版(公式サイト版)を入れたうえで、どちらかの方法で導入します。どちらも**管理者ではない**普通の権限で実行します。
 
-Spicetify が無ければ導入し、アドオンを入れて適用し、常駐タスクを登録します。以後は全部自動です。途中で Spicetify のインストーラーから「Marketplace も入れるか」と聞かれたら、使うなら Y を選びます。
+**方法1:コマンド1行**
 
-PowerShell から実行する場合:
+スタートメニューから「PowerShell」を開き、次を貼り付けて Enter を押します。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File respice.ps1
+irm https://raw.githubusercontent.com/haizarakun/Respice/main/install.ps1 | iex
 ```
+
+**方法2:ダウンロードして実行**
+
+1. このページの「Code」→「Download ZIP」でダウンロードし、展開します
+2. 展開したフォルダの `setup.bat` をダブルクリックします
+
+どちらも、Spicetify が無ければ導入し、常駐タスクを登録します。以後は全部自動です。途中で Spicetify のインストーラーから「Marketplace も入れるか」と聞かれたら、使うなら Y を選びます。
 
 Spotify の中で動く拡張機能はファイルの書き換えやコマンドの実行ができず、Spicetify が外れると自分自身も動かなくなります。そのため Spotify の外で見張る役(`respice.ps1`)が必要ですが、実行するのは最初の1回だけです。
 
@@ -112,7 +117,8 @@ Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Spotify\Respice`(Sp
 
 ## 外部への通信と収集する情報
 
-- 通信するのは Spicetify のインストーラー(未導入のときだけ)と、`extensions.json` に書いた URL だけです
+- 通信するのは Respice 自身のダウンロード(導入時)、Spicetify のインストーラー(未導入のときだけ)、Marketplace の拡張機能の更新確認(GitHub)、`extensions.json` に書いた URL だけです
+- 名前・メールアドレス・Spotify のアカウント情報などの個人情報は、読み取りも保存も送信もしません
 - 利用状況などの情報は一切送信しません。ログは自分の PC(`respice.log`)にだけ残ります
 
 ## 免責
@@ -123,7 +129,7 @@ Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Spotify\Respice`(Sp
 
 Respice keeps Spicetify and your extensions installed with no manual steps. When a Spotify update resets the client to normal, Respice re-applies Spicetify in the background and restores your previous extensions.
 
-- Setup: double-click `setup.bat` (not as Administrator). Run once; everything is automatic afterwards.
+- Setup (not as Administrator), run once: `irm https://raw.githubusercontent.com/haizarakun/Respice/main/install.ps1 | iex` in PowerShell, or download the ZIP and double-click `setup.bat`.
 - Uninstall: double-click `uninstall.bat`.
 - Add-ons: drop a `.js` (extension) or a folder with `manifest.json` + `index.js` (custom app) into `addons\`.
 - Windows only, Spotify desktop (non-Store). Spicetify may violate Spotify's Terms of Service; use at your own risk.
