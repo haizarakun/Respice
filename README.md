@@ -22,7 +22,8 @@ Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify 
 
 - Spicetify が無ければ `install.ps1` 実行時に導入し(常駐タスクからは導入せず、ログに記録するだけ)、backmusic を `CustomApps` に配置して `spicetify apply` まで実行
 - Spotify の起動を常駐タスクが検知し、起動のたびに更新を確認
-- Spotify の起動中も30秒ごとに確認し、通常の Spotify に戻っていたら自動で Spicetify を当て直す(失敗したら10分おいて再試行)
+- Spotify のファイルが書き換わったら確認し、通常の Spotify に戻っていたら自動で Spicetify を当て直す(失敗したら10分おいて再試行)
+- 常駐スクリプトは定期的な見回りをせず、Windows からの通知(プロセス起動・ファイル変更)が来るまで待機するだけなので、待機中の CPU 使用はありません
 - 次のいずれかを検知したときだけ更新・再適用(Spotify の再起動は更新時のみ)
   - backmusic の GitHub に新しいコミットがある
   - Spotify 本体が更新された
