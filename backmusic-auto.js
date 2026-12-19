@@ -23,6 +23,44 @@
         await sleep(300);
     }
 
+    // ---------- messages (Japanese when Spotify is in Japanese, otherwise English) ----------
+
+    const MESSAGES = {
+        en: {
+            menu: "backmusic-auto: Check now",
+            notApplied: "backmusic is not applied (run scripts/install.ps1 once; the task repairs it on the next start)",
+            hasUpdate: "backmusic has an update (applied automatically on the next Spotify start)",
+            brokenRecord: (name) => `${name}: stored record is broken (reinstall it from Marketplace)`,
+            unreachable: (name) => `${name}: script URL is unreachable`,
+            unconfirmed: (name) => `${name}: could not confirm it is loaded (restart Spotify)`,
+            stillNotLoaded: (name) => `${name}: still not loaded after reconnect (restart Spotify)`,
+            reconnectFailed: (name) => `${name}: reconnect failed`,
+            reconnected: (count) => `Reconnected ${count} extension(s) that were not loaded.`,
+            issues: (count, list) => `Found ${count} issue(s): ${list}`,
+            allGood: (count) => `All good: backmusic is applied and ${count} Marketplace extension(s) are loaded.`,
+        },
+        ja: {
+            menu: "backmusic-auto: 今すぐチェック",
+            notApplied: "backmusic が適用されていません(scripts/install.ps1 を一度実行すると、次回起動時から自動で直ります)",
+            hasUpdate: "backmusic に更新があります(次回 Spotify 起動時に自動で適用されます)",
+            brokenRecord: (name) => `${name}: 保存情報が壊れています(Marketplace から入れ直してください)`,
+            unreachable: (name) => `${name}: スクリプトの URL に繋がりません`,
+            unconfirmed: (name) => `${name}: 読み込まれているか確認できません(Spotify を再起動してください)`,
+            stillNotLoaded: (name) => `${name}: 再接続しても読み込まれません(Spotify を再起動してください)`,
+            reconnectFailed: (name) => `${name}: 再接続に失敗しました`,
+            reconnected: (count) => `読み込まれていなかった拡張機能を ${count} 個再接続しました。`,
+            issues: (count, list) => `問題が ${count} 件あります: ${list}`,
+            allGood: (count) => `問題なし: backmusic は適用済み、Marketplace の拡張機能 ${count} 個も読み込まれています。`,
+        },
+    };
+
+    function currentLanguage() {
+        const locale = (Spicetify.Locale && Spicetify.Locale.getLocale && Spicetify.Locale.getLocale()) || navigator.language || "en";
+        return locale.toLowerCase().startsWith("ja") ? "ja" : "en";
+    }
+
+    const t = MESSAGES[currentLanguage()];
+
     function sleep(ms) {
         return new Promise((resolve) => setTimeout(resolve, ms));
     }
@@ -70,9 +108,9 @@
         const lastSeenSha = localStorage.getItem(LAST_SEEN_SHA_KEY);
 
         if (!applied) {
-            problems.push("backmusic is not applied (run scripts/install.ps1 once; the task repairs it on the next start)");
+            problems.push(t.notApplied);
         } else if (latestSha && lastSeenSha && lastSeenSha !== latestSha) {
-            problems.push("backmusic has an update (the auto-update task applies it on the next Spotify start)");
+            problems.push(t.hasUpdate);
         }
         if (applied && latestSha) localStorage.setItem(LAST_SEEN_SHA_KEY, latestSha);
         return problems;
@@ -139,7 +177,7 @@
         for (const { key, record } of entries) {
             const name = key.replace("marketplace:installed:", "");
             if (!record || typeof record.extensionURL !== "string") {
-                problems.push(`${name}: stored record is broken (reinstall it from Marketplace)`);
+                problems.push(t.brokenRecord(name));
                 continue;
             }
             inspected.push({
@@ -158,16 +196,16 @@
         for (const item of inspected) {
             if (item.loaded) continue;
             if (!item.reachable) {
-                problems.push(`${item.name}: script URL is unreachable`);
+                problems.push(t.unreachable(item.name));
             } else if (!loadsViaScriptTags) {
-                problems.push(`${item.name}: could not confirm it is loaded (reload Spotify)`);
+                problems.push(t.unconfirmed(item.name));
             } else if (reconnectedUrls.has(item.url)) {
-                problems.push(`${item.name}: still not loaded after reconnect (reload Spotify)`);
+                problems.push(t.stillNotLoaded(item.name));
             } else if (await injectScript(item.url)) {
                 reconnectedUrls.add(item.url);
                 reconnected += 1;
             } else {
-                problems.push(`${item.name}: reconnect failed`);
+                problems.push(t.reconnectFailed(item.name));
             }
         }
         return { problems, reconnected, total: entries.length };
@@ -182,19 +220,19 @@
             const problems = [...backmusicProblems, ...extensions.problems];
 
             if (extensions.reconnected > 0) {
-                notify(`Reconnected ${extensions.reconnected} extension(s) that were not loaded.`);
+                notify(t.reconnected(extensions.reconnected));
             }
             if (problems.length > 0) {
-                notify(`Check found ${problems.length} issue(s): ${problems.join(" / ")}`, true);
+                notify(t.issues(problems.length, problems.join(" / ")), true);
             } else if (!silentWhenHealthy) {
-                notify(`All good: backmusic applied, ${extensions.total} Marketplace extension(s) loaded.`);
+                notify(t.allGood(extensions.total));
             }
         } catch (error) {
             console.error("[backmusic-auto]", error);
         }
     }
 
-    new Spicetify.Menu.Item("backmusic-auto: check now", false, () => runChecks({ silentWhenHealthy: false })).register();
+    new Spicetify.Menu.Item(t.menu, false, () => runChecks({ silentWhenHealthy: false })).register();
 
     await sleep(STARTUP_GRACE_MS);
     await runChecks({ silentWhenHealthy: true });
