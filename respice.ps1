@@ -304,21 +304,40 @@ function Write-Notice([string]$SpicetifyPath, [string]$UserData) {
     }
 }
 
-function Restore-RememberedItems([string]$SpicetifyPath, [hashtable]$State) {
+function Test-ItemExists([string]$SpicetifyPath, [string]$UserData, [string]$Key, [string]$Item) {
+    # An extension or custom app exists when its file / folder is in your Spicetify folder
+    # or in Spicetify's own install folder (built-in ones such as Marketplace or fullAppDisplay).
+    $folder = if ($Key -eq 'extensions') { 'Extensions' } else { 'CustomApps' }
+    foreach ($base in $UserData, (Split-Path -Parent $SpicetifyPath)) {
+        if (Test-Path (Join-Path $base "$folder\$Item")) { return $true }
+    }
+    return $false
+}
+
+function Restore-RememberedItems([string]$SpicetifyPath, [string]$UserData, [hashtable]$State) {
     # Re-registers every extension and custom app that was enabled at the last successful apply,
-    # so a Spotify update or a reset config never drops what you had. Returns $true when it restored any.
-    $restored = $false
+    # so a Spotify update or a reset config never drops what you had. Items whose files are gone
+    # (you deleted them on purpose) are not brought back, and are unregistered so Spicetify stops
+    # reporting "not found". Returns $true when it changed anything.
+    $changed = $false
     foreach ($key in 'extensions', 'custom_apps') {
         $current = Get-SpicetifyList $SpicetifyPath $key
         foreach ($item in @($State[$key])) {
             if (-not $item -or $current -contains $item) { continue }
+            if (-not (Test-ItemExists $SpicetifyPath $UserData $key $item)) { continue }
             Invoke-Spicetify $SpicetifyPath @('config', $key, $item) | Out-Null
             Write-Log "Restored $key entry: $item"
             $script:Notice.restored += ($item -replace '\.js$', '')
-            $restored = $true
+            $changed = $true
+        }
+        foreach ($item in $current) {
+            if ($item -like 'respice*' -or (Test-ItemExists $SpicetifyPath $UserData $key $item)) { continue }
+            Invoke-Spicetify $SpicetifyPath @('config', $key, "$item-") | Out-Null
+            Write-Log "Unregistered $key entry with no files: $item"
+            $changed = $true
         }
     }
-    return $restored
+    return $changed
 }
 
 function Invoke-ApplyWithRepair([string]$SpicetifyPath) {
@@ -401,7 +420,7 @@ function Invoke-Update([switch]$AllowInstall) {
         # Health check: is Spotify still patched (not back to normal)?
         $patchLost = -not (Test-SpotifyPatched)
 
-        $itemsRestored = Restore-RememberedItems $spicetify $state
+        $itemsRestored = Restore-RememberedItems $spicetify $userData $state
 
         # Run every step (no short-circuit), then combine
         $ownChanged        = Install-OwnExtension $spicetify $userData
