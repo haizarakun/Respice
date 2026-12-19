@@ -29,6 +29,7 @@ Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify 
   - Spotify 本体が更新された
   - Spotify 更新で通常の Spotify に戻った(`Apps\xpui\index.html` から Spicetify の読み込みが消えた)
   - `scripts/extensions.json` に書いた拡張機能に新しい版がある、または未登録
+  - `extensions\`・`apps\` に置いたファイルが追加・変更された、または Spicetify から外れた・消えた
   - backmusic が Spicetify に未登録になっている
 - `apply` が失敗したら `restore backup apply` で自動修復し、登録状態まで検証
 - ログは `update.log` に出力
@@ -47,6 +48,17 @@ Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
+
+### ファイルを直接置く拡張機能・カスタムアプリ
+
+Marketplace に無く、ファイルを置かないと使えないものは、このフォルダに入れるだけで自動で導入されます。置いた瞬間に導入・登録・適用まで行い、あとで外れたり消えたりしても自動で入れ直します。
+
+| 置き場所 | 中身 |
+| --- | --- |
+| `extensions\` | 拡張機能の `.js` ファイル |
+| `apps\<アプリ名>\` | カスタムアプリ(`manifest.json` と `index.js` を含むフォルダごと) |
+
+### URL から取得する拡張機能
 
 自動取得したい拡張機能は `scripts/extensions.json` に追加します。起動のたびにダウンロードして中身を比べ、変わっていれば Spicetify の `Extensions` に配置・登録して再適用します。
 

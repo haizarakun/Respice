@@ -2,6 +2,7 @@
 # Runs update.ps1 when:
 #   - Spotify starts (update backmusic / extensions, re-apply Spicetify if needed)
 #   - Spotify's app files change and Spotify is back to normal (Spicetify patch removed by a Spotify update)
+#   - a file is added or changed in the local "extensions" or "apps" folder (installed right away)
 $ErrorActionPreference = 'Stop'
 $Root   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Update = Join-Path $Root 'update.ps1'
@@ -37,6 +38,20 @@ foreach ($kind in 'Changed', 'Created', 'Deleted', 'Renamed') {
 }
 $fileWatcher.EnableRaisingEvents = $true
 
+# Drop-in folders: a new or changed extension / custom app is installed right away
+$localWatchers = @()
+foreach ($folder in 'extensions', 'apps') {
+    $path = Join-Path (Split-Path -Parent $Root) $folder
+    if (-not (Test-Path $path)) { continue }
+    $watcher = New-Object System.IO.FileSystemWatcher $path
+    $watcher.IncludeSubdirectories = $true
+    foreach ($kind in 'Changed', 'Created', 'Renamed') {
+        Register-ObjectEvent $watcher $kind -SourceIdentifier "Local$folder$kind" | Out-Null
+    }
+    $watcher.EnableRaisingEvents = $true
+    $localWatchers += $watcher
+}
+
 $lastRun      = [datetime]::MinValue
 $nextRepairAt = [datetime]::MinValue
 
@@ -50,9 +65,10 @@ while ($true) {
     Start-Sleep -Seconds $SettleSeconds
     Clear-PendingEvents   # a file update or launch fires many events; handle them as one
 
-    $isLaunch = $event.SourceIdentifier -eq 'SpotifyStarted'
+    $isLaunch  = $event.SourceIdentifier -eq 'SpotifyStarted'
+    $isDropIn  = $event.SourceIdentifier -like 'Local*'
     if ($isLaunch -and ((Get-Date) - $lastRun).TotalSeconds -lt $MinGapSeconds) { continue }
-    if (-not $isLaunch -and ((Test-SpotifyPatched) -or (Get-Date) -lt $nextRepairAt)) { continue }
+    if (-not ($isLaunch -or $isDropIn) -and ((Test-SpotifyPatched) -or (Get-Date) -lt $nextRepairAt)) { continue }
 
     & $Update
     $lastRun = Get-Date

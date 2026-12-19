@@ -62,27 +62,76 @@ function Test-SpotifyPatched {
     return [bool](Select-String -Path $index -Pattern 'spicetifyWrapper' -SimpleMatch -Quiet)
 }
 
-function Install-SelfExtension([string]$SpicetifyPath, [string]$UserData) {
-    # Installs this repository's own extension (backmusic-auto.js) from the local copy,
-    # so it works without Marketplace. Returns $true when the file or registration changed.
-    $source = Join-Path (Split-Path -Parent $Root) 'backmusic-auto.js'
-    if (-not (Test-Path $source)) { return $false }
+function Get-SpicetifyList([string]$SpicetifyPath, [string]$Key) {
+    # Items currently registered in Spicetify's config, e.g. extensions or custom_apps
+    return (& $SpicetifyPath config $Key 2>$null | Out-String) -split '[|\s]+' | Where-Object { $_ }
+}
 
-    $extDir = Join-Path $UserData 'Extensions'
-    $target = Join-Path $extDir 'backmusic-auto.js'
-    New-Item -ItemType Directory -Path $extDir -Force | Out-Null
-    $changed = $false
+function Copy-IfChanged([string]$Source, [string]$Target) {
+    # Copies a file only when it is missing or different. Returns $true when it copied.
+    if ((Test-Path $Target) -and ((Get-FileHash $Source).Hash -eq (Get-FileHash $Target).Hash)) { return $false }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $Target) -Force | Out-Null
+    Copy-Item $Source $Target -Force
+    return $true
+}
 
-    if (-not (Test-Path $target) -or ((Get-FileHash $source).Hash -ne (Get-FileHash $target).Hash)) {
-        Copy-Item $source $target -Force
-        Write-Log 'Extension updated: backmusic-auto.js (local)'
-        $changed = $true
+function Sync-LocalExtensions([string]$SpicetifyPath, [string]$UserData) {
+    # Installs extensions that must be placed as files:
+    #   - this repository's own backmusic-auto.js
+    #   - every .js in the local "extensions" folder (drop a file there to add it)
+    # Files that went missing or were unregistered are restored. Returns $true when anything changed.
+    $sources = @(Join-Path (Split-Path -Parent $Root) 'backmusic-auto.js')
+    $dropIn  = Join-Path (Split-Path -Parent $Root) 'extensions'
+    if (Test-Path $dropIn) { $sources += (Get-ChildItem $dropIn -Filter '*.js' -File).FullName }
+
+    $extDir     = Join-Path $UserData 'Extensions'
+    $registered = Get-SpicetifyList $SpicetifyPath 'extensions'
+    $changed    = $false
+
+    foreach ($source in ($sources | Where-Object { Test-Path $_ })) {
+        $fileName = Split-Path -Leaf $source
+        if (Copy-IfChanged $source (Join-Path $extDir $fileName)) {
+            Write-Log "Extension installed/updated: $fileName (local)"
+            $changed = $true
+        }
+        if ($registered -notcontains $fileName) {
+            Invoke-Spicetify $SpicetifyPath @('config', 'extensions', $fileName) | Out-Null
+            Write-Log "Extension registered: $fileName"
+            $changed = $true
+        }
     }
-    $registered = (& $SpicetifyPath config extensions 2>$null | Out-String) -split '[|\s]+'
-    if ($registered -notcontains 'backmusic-auto.js') {
-        Invoke-Spicetify $SpicetifyPath @('config', 'extensions', 'backmusic-auto.js') | Out-Null
-        Write-Log 'Extension registered: backmusic-auto.js'
-        $changed = $true
+    return $changed
+}
+
+function Sync-LocalApps([string]$SpicetifyPath, [string]$UserData) {
+    # Installs custom apps placed in the local "apps" folder: apps\<name>\ (with manifest.json and index.js).
+    # Missing, changed or unregistered apps are restored. Returns $true when anything changed.
+    $dropIn = Join-Path (Split-Path -Parent $Root) 'apps'
+    if (-not (Test-Path $dropIn)) { return $false }
+
+    $registered = Get-SpicetifyList $SpicetifyPath 'custom_apps'
+    $changed    = $false
+
+    foreach ($app in (Get-ChildItem $dropIn -Directory)) {
+        if (-not ((Test-Path (Join-Path $app.FullName 'manifest.json')) -and (Test-Path (Join-Path $app.FullName 'index.js')))) {
+            Write-Log "Skipped app $($app.Name): manifest.json and index.js are required"
+            continue
+        }
+        $targetDir  = Join-Path $UserData "CustomApps\$($app.Name)"
+        $appChanged = $false
+        foreach ($file in (Get-ChildItem $app.FullName -File -Recurse)) {
+            $relative = $file.FullName.Substring($app.FullName.Length + 1)
+            if (Copy-IfChanged $file.FullName (Join-Path $targetDir $relative)) { $appChanged = $true }
+        }
+        if ($registered -notcontains $app.Name) {
+            Invoke-Spicetify $SpicetifyPath @('config', 'custom_apps', $app.Name) | Out-Null
+            Write-Log "Custom app registered: $($app.Name)"
+            $appChanged = $true
+        }
+        if ($appChanged) {
+            Write-Log "Custom app synced: $($app.Name) (local)"
+            $changed = $true
+        }
     }
     return $changed
 }
@@ -95,7 +144,7 @@ function Sync-Extensions([string]$SpicetifyPath, [string]$UserData, [hashtable]$
 
     $extDir = Join-Path $UserData 'Extensions'
     New-Item -ItemType Directory -Path $extDir -Force | Out-Null
-    $registered = (& $SpicetifyPath config extensions 2>$null | Out-String) -split '[|\s]+'
+    $registered = Get-SpicetifyList $SpicetifyPath 'extensions'
     $changed = $false
 
     foreach ($ext in (Get-Content $listFile -Raw | ConvertFrom-Json)) {
@@ -186,8 +235,11 @@ try {
     # Health check: is Spotify still patched (not back to normal) and the app still registered?
     $patchLost  = -not (Test-SpotifyPatched)
     $unregistered = -not (Test-AppRegistered $spicetify)
-    $selfChanged       = Install-SelfExtension $spicetify $userData
-    $extensionsChanged = (Sync-Extensions $spicetify $userData $headers) -or $selfChanged
+    # Run all three (no short-circuit), then combine
+    $remoteChanged     = Sync-Extensions $spicetify $userData $headers
+    $localChanged      = Sync-LocalExtensions $spicetify $userData
+    $appsChanged       = Sync-LocalApps $spicetify $userData
+    $extensionsChanged = $remoteChanged -or $localChanged -or $appsChanged
 
     if (-not ($Force -or $repoChanged -or $spotifyChanged -or $appMissing -or $patchLost -or $unregistered -or $extensionsChanged)) {
         Write-Log "Up to date and healthy ($($latestSha.Substring(0,7)))."
