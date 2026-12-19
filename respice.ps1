@@ -25,10 +25,10 @@ $LogFile   = Join-Path $Root 'respice.log'
 $InstallDir  = Join-Path $env:LOCALAPPDATA 'Spotify\Respice'   # next to Spotify's data; Spotify updates leave it alone
 $SourceFile  = Join-Path $InstallDir 'source.txt'
 $ProgramFiles = 'respice.ps1', 'respice.js', 'run-hidden.vbs', 'README.md', 'LICENSE'
-$UserFiles    = 'extensions.json', 'translations.json'
+$UserFiles    = 'extensions.json', 'translations.json', 'settings.json'
 
 # What this run did, shown inside Spotify as a notice after the apply (see Write-Notice)
-$script:Notice = @{ reapplied = $false; restored = @(); installed = @() }
+$script:Notice = @{ reapplied = $false; restored = @(); installed = @(); found = @() }
 
 # ==================== helpers ====================
 
@@ -82,6 +82,22 @@ function Test-SpotifyPatched {
     return [bool](Select-String -Path $index -Pattern 'spicetifyWrapper' -SimpleMatch -Quiet)
 }
 
+function Get-Settings {
+    # settings.json: "auto" or "manual" for each choice. Missing or invalid values mean "auto".
+    $settings = @{ extensionUpdates = 'auto'; manualExtensions = 'auto' }
+    $file = Join-Path $Root 'settings.json'
+    if (Test-Path $file) {
+        try {
+            $saved = Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($name in @($settings.Keys)) {
+                if (@('auto', 'manual') -contains $saved.$name) { $settings[$name] = $saved.$name }
+            }
+        }
+        catch { Write-Log 'settings.json is not valid JSON; using automatic mode for everything' }
+    }
+    return $settings
+}
+
 function Get-SpicetifyList([string]$SpicetifyPath, [string]$Key) {
     # Items currently registered in Spicetify's config, e.g. extensions or custom_apps
     return (& $SpicetifyPath config $Key 2>$null | Out-String) -split '[|\s]+' | Where-Object { $_ }
@@ -96,7 +112,7 @@ function Copy-IfChanged([string]$Source, [string]$Target) {
 }
 
 function Install-OwnExtension([string]$SpicetifyPath, [string]$UserData) {
-    # Installs respice.js with the translation table (translations.json) built in.
+    # Installs respice.js with the translation table (translations.json) and settings (settings.json) built in.
     # Returns $true when the installed file or its registration changed.
     $source = Join-Path $Root 'respice.js'
     if (-not (Test-Path $source)) { return $false }
@@ -108,7 +124,10 @@ function Install-OwnExtension([string]$SpicetifyPath, [string]$UserData) {
         try { $raw | ConvertFrom-Json | Out-Null; $table = $raw.Trim() }
         catch { Write-Log "translations.json is not valid JSON; using the built-in table only" }
     }
-    $script = (Get-Content $source -Raw -Encoding UTF8).Replace('/*USER_TRANSLATIONS*/{}', $table)
+    $settingsJson = (Get-Settings | ConvertTo-Json -Compress)
+    $script = (Get-Content $source -Raw -Encoding UTF8).
+        Replace('/*USER_TRANSLATIONS*/{}', $table).
+        Replace('/*SETTINGS*/{}', $settingsJson)
 
     $staged = Join-Path ([IO.Path]::GetTempPath()) "respice-$([guid]::NewGuid().ToString('N')).js"
     try {
@@ -182,9 +201,10 @@ function Sync-Addons([string]$SpicetifyPath, [string]$UserData) {
 }
 
 function Import-ManualExtensions([string]$SpicetifyPath, [string]$UserData) {
-    # Finds extensions you put straight into Spicetify's Extensions folder yourself and adopts them:
-    # registers any that are not enabled yet, and keeps a protected copy in addons\ so they are
-    # restored automatically if the file is deleted later. Returns $true when anything changed.
+    # Finds extensions you put straight into Spicetify's Extensions folder yourself.
+    #   "manualExtensions": "auto"   -> enables them and keeps a protected copy in addons\ (restored if deleted)
+    #   "manualExtensions": "manual" -> only reports them; you enable them yourself
+    # Returns $true when anything changed.
     $extDir = Join-Path $UserData 'Extensions'
     if (-not (Test-Path $extDir)) { return $false }
 
@@ -195,8 +215,17 @@ function Import-ManualExtensions([string]$SpicetifyPath, [string]$UserData) {
     $registered = Get-SpicetifyList $SpicetifyPath 'extensions'
     $changed    = $false
 
+    $automatic = (Get-Settings).manualExtensions -eq 'auto'
+
     foreach ($file in (Get-ChildItem $extDir -Filter '*.js' -File)) {
         if ($file.Name -like 'respice*' -or $managed -contains $file.Name) { continue }
+        if (-not $automatic) {
+            if (($registered -notcontains $file.Name) -and -not (Test-Path (Join-Path $addons $file.Name))) {
+                Write-Log "Found extension not enabled (manual mode, left as is): $($file.Name)"
+                $script:Notice.found += $file.BaseName
+            }
+            continue
+        }
         $backup = Join-Path $addons $file.Name
         if (-not (Test-Path $backup)) {
             New-Item -ItemType Directory -Path $addons -Force | Out-Null
@@ -262,8 +291,9 @@ function Write-Notice([string]$SpicetifyPath, [string]$UserData) {
         reapplied = $script:Notice.reapplied
         restored  = @($script:Notice.restored | Where-Object { $_ -notlike 'respice*' -and $_ -notlike 'backmusic-auto*' } | Select-Object -Unique)
         installed = @($script:Notice.installed | Select-Object -Unique)
+        found     = @($script:Notice.found | Select-Object -Unique)
     }
-    if (-not ($notice.reapplied -or $notice.restored.Count -or $notice.installed.Count)) { return }
+    if (-not ($notice.reapplied -or $notice.restored.Count -or $notice.installed.Count -or $notice.found.Count)) { return }
 
     $json   = $notice | ConvertTo-Json -Compress
     $script = "window.__respiceNotice = $json;"

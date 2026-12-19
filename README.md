@@ -45,6 +45,22 @@ Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Spotify\Respice`(Sp
 
 常駐タスクは画面を一切出さず(`run-hidden.vbs`)、定期的な見回りもしません。Windows からの通知(Spotify の起動・ファイルの変更)が来たときだけ動くので、待機中の CPU 使用はありません。当て直したときだけ Spotify が一度再起動します。
 
+## 自動か手動かを選ぶ(`settings.json`)
+
+| 項目 | `"auto"`(初期設定) | `"manual"` |
+| --- | --- | --- |
+| `extensionUpdates` | Marketplace の拡張機能に更新があれば自動で更新 | 更新があることだけ通知。プロフィールメニューの「Respice: 拡張機能を今すぐ更新」で自分で更新 |
+| `manualExtensions` | Spicetify の `Extensions` フォルダに手で置いた拡張機能を自動で有効化して控えを取る | 見つけたことだけ通知。有効にするかは自分で決める |
+
+```json
+{
+    "extensionUpdates": "auto",
+    "manualExtensions": "auto"
+}
+```
+
+`extensionUpdates` は、Spotify のプロフィールメニューの「Respice: 拡張機能を自動で更新」(チェックの付け外し)でも切り替えられます。メニューで切り替えた場合はそちらが優先されます。
+
 ## アドオン(`addons\`)
 
 置くだけで中身を自動で判別して導入します。
@@ -86,7 +102,7 @@ Respice は最初の実行で自分自身を `%LOCALAPPDATA%\Spotify\Respice`(Sp
 | `respice.js` | Spotify 内で動く部分(確認・再接続・翻訳)。`respice.ps1` が自動で入れます |
 | `setup.bat` / `uninstall.bat` | ダブルクリックでセットアップ / アンインストール |
 | `run-hidden.vbs` | 常駐監視を画面なしで起動するランチャー |
-| `addons\` / `extensions.json` / `translations.json` | 自分で入れたいもの・翻訳の追加 |
+| `addons\` / `extensions.json` / `translations.json` / `settings.json` | 自分で入れたいもの・翻訳の追加 |
 | `%LOCALAPPDATA%\Spotify\Respice\respice.log` | ログ |
 
 ## 制約

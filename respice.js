@@ -32,6 +32,13 @@
             reconnectFailed: (name) => `${name}: reconnect failed`,
             reconnected: (count) => `Reconnected ${count} extension(s) that were not loaded.`,
             extensionsUpdated: (names) => `Updated: ${names}. Restart Spotify to use the new version.`,
+            updatesAvailable: (names) => `Updates available: ${names}. Use "Respice: Update extensions now" in the profile menu.`,
+            noUpdates: "All extensions are up to date.",
+            updateNowMenu: "Respice: Update extensions now",
+            autoUpdateMenu: "Respice: Update extensions automatically",
+            autoUpdateOn: "Extensions will be updated automatically.",
+            autoUpdateOff: "Extensions will only be checked; you choose when to update.",
+            found: (names) => `Found extensions that are not enabled: ${names} (enable them yourself, or set "manualExtensions" to "auto" in settings.json)`,
             issues: (count, list) => `Found ${count} issue(s): ${list}`,
             allGood: (count) => `All good: ${count} Marketplace extension(s) are loaded.`,
             reapplied: "Spotify had been reset to normal, so Spicetify was re-applied automatically.",
@@ -47,6 +54,13 @@
             reconnectFailed: (name) => `${name}: 再接続に失敗しました`,
             reconnected: (count) => `読み込まれていなかった拡張機能を ${count} 個再接続しました。`,
             extensionsUpdated: (names) => `拡張機能を更新しました: ${names}(Spotify を再起動すると新しい版になります)`,
+            updatesAvailable: (names) => `拡張機能の更新があります: ${names}(プロフィールメニューの「Respice: 拡張機能を今すぐ更新」で更新できます)`,
+            noUpdates: "拡張機能はすべて最新です。",
+            updateNowMenu: "Respice: 拡張機能を今すぐ更新",
+            autoUpdateMenu: "Respice: 拡張機能を自動で更新",
+            autoUpdateOn: "拡張機能を自動で更新します。",
+            autoUpdateOff: "拡張機能は確認だけ行い、更新は自分で選びます。",
+            found: (names) => `有効になっていない拡張機能があります: ${names}(自分で有効にするか、settings.json の "manualExtensions" を "auto" にすると自動で入ります)`,
             issues: (count, list) => `問題が ${count} 件あります: ${list}`,
             allGood: (count) => `問題なし: Marketplace の拡張機能 ${count} 個はすべて読み込まれています。`,
             reapplied: "Spotify が通常版に戻っていたので、自動で Spicetify を当て直しました。",
@@ -297,6 +311,18 @@
     // (CDNs such as jsDelivr otherwise keep serving an old copy of a branch for hours or days).
 
     const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+    // "auto" or "manual". Comes from settings.json (built in by respice.ps1); the profile menu toggle overrides it.
+    const SETTINGS = /*SETTINGS*/{};
+    const AUTO_UPDATE_KEY = "respice:auto-update";
+
+    function isAutoUpdate() {
+        const choice = localStorage.getItem(AUTO_UPDATE_KEY);
+        if (choice === "auto" || choice === "manual") return choice === "auto";
+        return SETTINGS.extensionUpdates !== "manual";
+    }
+
+    let pendingUpdates = [];
     const SHA_KEY_PREFIX = "respice:ext-sha:";
 
     async function fetchBranchSha(user, repo, branch) {
@@ -318,8 +344,9 @@
         return null;
     }
 
-    async function updateMarketplaceExtensions() {
-        const updated = [];
+    // Finds extensions whose GitHub branch has a newer commit than the version in use.
+    async function findMarketplaceUpdates() {
+        const updates = [];
         for (const { key, record } of readInstalledExtensions()) {
             if (!record || !record.user || !record.repo || typeof record.extensionURL !== "string") continue;
             const sha = await fetchBranchSha(record.user, record.repo, record.branch || "HEAD");
@@ -327,15 +354,40 @@
 
             const shaKey = SHA_KEY_PREFIX + key;
             const knownSha = localStorage.getItem(shaKey);
-            localStorage.setItem(shaKey, sha);
-            if (!knownSha || knownSha === sha) continue;   // first sight only records the version
+            if (!knownSha) localStorage.setItem(shaKey, sha);   // first sight only records the version
+            if (!knownSha || knownSha === sha) continue;
 
             const pinnedUrl = pinUrlToCommit(record.extensionURL, record.user, record.repo, sha);
             if (!pinnedUrl || pinnedUrl === record.extensionURL) continue;
-            localStorage.setItem(key, JSON.stringify({ ...record, extensionURL: pinnedUrl }));
-            updated.push(record.title || key.replace("marketplace:installed:", ""));
+            updates.push({ key, record, sha, pinnedUrl, name: record.title || key.replace("marketplace:installed:", "") });
         }
-        if (updated.length > 0) notify(t.extensionsUpdated(updated.join(", ")));
+        return updates;
+    }
+
+    function applyUpdates(updates) {
+        for (const update of updates) {
+            localStorage.setItem(update.key, JSON.stringify({ ...update.record, extensionURL: update.pinnedUrl }));
+            localStorage.setItem(SHA_KEY_PREFIX + update.key, update.sha);
+        }
+        if (updates.length > 0) notify(t.extensionsUpdated(updates.map((update) => update.name).join(", ")));
+    }
+
+    async function checkMarketplaceUpdates() {
+        pendingUpdates = await findMarketplaceUpdates();
+        if (pendingUpdates.length === 0) return;
+        if (isAutoUpdate()) {
+            applyUpdates(pendingUpdates);
+            pendingUpdates = [];
+        } else {
+            notify(t.updatesAvailable(pendingUpdates.map((update) => update.name).join(", ")));
+        }
+    }
+
+    async function updateNow() {
+        if (pendingUpdates.length === 0) pendingUpdates = await findMarketplaceUpdates();
+        if (pendingUpdates.length === 0) notify(t.noUpdates);
+        applyUpdates(pendingUpdates);
+        pendingUpdates = [];
     }
 
     // ---------- notice from respice.ps1 ----------
@@ -355,6 +407,7 @@
         if (notice.reapplied) lines.push(t.reapplied);
         if (notice.restored && notice.restored.length) lines.push(t.restored(notice.restored.join(", ")));
         if (notice.installed && notice.installed.length) lines.push(t.installed(notice.installed.join(", ")));
+        if (notice.found && notice.found.length) lines.push(t.found(notice.found.join(", ")));
         if (lines.length) notify(lines.join(" "));
     }
 
@@ -379,11 +432,19 @@
     }
 
     new Spicetify.Menu.Item(t.menu, false, () => runChecks({ silentWhenHealthy: false })).register();
+    new Spicetify.Menu.Item(t.updateNowMenu, false, updateNow).register();
+    const autoUpdateItem = new Spicetify.Menu.Item(t.autoUpdateMenu, isAutoUpdate(), () => {
+        const turnOn = !isAutoUpdate();
+        localStorage.setItem(AUTO_UPDATE_KEY, turnOn ? "auto" : "manual");
+        autoUpdateItem.setState(turnOn);
+        notify(turnOn ? t.autoUpdateOn : t.autoUpdateOff);
+    });
+    autoUpdateItem.register();
 
     showRepairNotice();
     await sleep(STARTUP_GRACE_MS);
     await runChecks({ silentWhenHealthy: true });
     setInterval(() => runChecks({ silentWhenHealthy: true }), RECHECK_INTERVAL_MS);
-    await updateMarketplaceExtensions();
-    setInterval(updateMarketplaceExtensions, UPDATE_INTERVAL_MS);
+    await checkMarketplaceUpdates();
+    setInterval(checkMarketplaceUpdates, UPDATE_INTERVAL_MS);
 })();
