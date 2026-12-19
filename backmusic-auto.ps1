@@ -220,6 +220,22 @@ function Test-AppRegistered([string]$SpicetifyPath) {
     }
 }
 
+function Restore-RememberedItems([string]$SpicetifyPath, [hashtable]$State) {
+    # Re-registers every extension and custom app that was enabled at the last successful apply,
+    # so a Spotify update or a reset config never drops what you had. Returns $true when it restored any.
+    $restored = $false
+    foreach ($key in 'extensions', 'custom_apps') {
+        $current = Get-SpicetifyList $SpicetifyPath $key
+        foreach ($item in @($State[$key])) {
+            if (-not $item -or $current -contains $item) { continue }
+            Invoke-Spicetify $SpicetifyPath @('config', $key, $item) | Out-Null
+            Write-Log "Restored $key entry: $item"
+            $restored = $true
+        }
+    }
+    return $restored
+}
+
 function Invoke-ApplyWithRepair([string]$SpicetifyPath) {
     # Register, apply, and verify. When apply fails, try the repair commands in order:
     #   backup apply          - after a Spotify update the old backup no longer matches, so take a new one
@@ -250,11 +266,14 @@ function Invoke-Update([switch]$AllowInstall) {
             throw 'Spotify desktop (non-Store) not found in %APPDATA%\Spotify. The Microsoft Store edition is not supported.'
         }
 
-        $state = @{ sha = ''; spotify = '' }
+        # Remembered from the last successful apply: versions, and every enabled extension / custom app
+        $state = @{ sha = ''; spotify = ''; extensions = @(); custom_apps = @() }
         if (Test-Path $StateFile) {
             $saved = Get-Content $StateFile -Raw | ConvertFrom-Json
-            $state.sha     = [string]$saved.sha
-            $state.spotify = [string]$saved.spotify
+            $state.sha         = [string]$saved.sha
+            $state.spotify     = [string]$saved.spotify
+            $state.extensions  = @($saved.extensions)
+            $state.custom_apps = @($saved.custom_apps)
         }
 
         # Latest commit of the default branch
@@ -276,11 +295,13 @@ function Invoke-Update([switch]$AllowInstall) {
         $patchLost  = -not (Test-SpotifyPatched)
         $unregistered = -not (Test-AppRegistered $spicetify)
 
+        $itemsRestored = Restore-RememberedItems $spicetify $state
+
         # Run all three (no short-circuit), then combine
         $ownChanged        = Install-OwnExtension $spicetify $userData
         $remoteChanged     = Sync-RemoteExtensions $spicetify $userData $headers
         $addonsChanged     = Sync-Addons $spicetify $userData
-        $extensionsChanged = $ownChanged -or $remoteChanged -or $addonsChanged
+        $extensionsChanged = $ownChanged -or $remoteChanged -or $addonsChanged -or $itemsRestored
 
         if (-not ($Force -or $repoChanged -or $spotifyChanged -or $appMissing -or $patchLost -or $unregistered -or $extensionsChanged)) {
             Write-Log "Up to date and healthy ($($latestSha.Substring(0,7)))."
@@ -312,7 +333,12 @@ function Invoke-Update([switch]$AllowInstall) {
         # Apply (Spotify is restarted by Spicetify)
         Invoke-ApplyWithRepair $spicetify
 
-        @{ sha = $latestSha; spotify = $spotifyVersion } | ConvertTo-Json | Set-Content $StateFile -Encoding UTF8
+        @{
+            sha         = $latestSha
+            spotify     = $spotifyVersion
+            extensions  = @(Get-SpicetifyList $spicetify 'extensions')
+            custom_apps = @(Get-SpicetifyList $spicetify 'custom_apps')
+        } | ConvertTo-Json | Set-Content $StateFile -Encoding UTF8
         Write-Log 'Applied.'
     }
     catch {
