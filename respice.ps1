@@ -181,6 +181,38 @@ function Sync-Addons([string]$SpicetifyPath, [string]$UserData) {
     return $changed
 }
 
+function Import-ManualExtensions([string]$SpicetifyPath, [string]$UserData) {
+    # Finds extensions you put straight into Spicetify's Extensions folder yourself and adopts them:
+    # registers any that are not enabled yet, and keeps a protected copy in addons\ so they are
+    # restored automatically if the file is deleted later. Returns $true when anything changed.
+    $extDir = Join-Path $UserData 'Extensions'
+    if (-not (Test-Path $extDir)) { return $false }
+
+    $managed = @()
+    $listFile = Join-Path $Root 'extensions.json'
+    if (Test-Path $listFile) { $managed = @((Get-Content $listFile -Raw | ConvertFrom-Json) | ForEach-Object { "$($_.name).js" }) }
+    $addons     = Join-Path $Root 'addons'
+    $registered = Get-SpicetifyList $SpicetifyPath 'extensions'
+    $changed    = $false
+
+    foreach ($file in (Get-ChildItem $extDir -Filter '*.js' -File)) {
+        if ($file.Name -like 'respice*' -or $managed -contains $file.Name) { continue }
+        $backup = Join-Path $addons $file.Name
+        if (-not (Test-Path $backup)) {
+            New-Item -ItemType Directory -Path $addons -Force | Out-Null
+            Copy-Item $file.FullName $backup
+            Write-Log "Adopted manually added extension: $($file.Name)"
+            $script:Notice.installed += $file.BaseName
+        }
+        if ($registered -notcontains $file.Name) {
+            Invoke-Spicetify $SpicetifyPath @('config', 'extensions', $file.Name) | Out-Null
+            Write-Log "Extension registered: $($file.Name)"
+            $changed = $true
+        }
+    }
+    return $changed
+}
+
 function Sync-RemoteExtensions([string]$SpicetifyPath, [string]$UserData, [hashtable]$Headers) {
     # Downloads every extension listed in extensions.json (name + direct .js URL) into Spicetify's Extensions folder.
     # Returns $true when a file was added or changed, or an extension was not registered yet.
@@ -341,11 +373,12 @@ function Invoke-Update([switch]$AllowInstall) {
 
         $itemsRestored = Restore-RememberedItems $spicetify $state
 
-        # Run all three (no short-circuit), then combine
+        # Run every step (no short-circuit), then combine
         $ownChanged        = Install-OwnExtension $spicetify $userData
         $remoteChanged     = Sync-RemoteExtensions $spicetify $userData $headers
+        $manualChanged     = Import-ManualExtensions $spicetify $userData
         $addonsChanged     = Sync-Addons $spicetify $userData
-        $extensionsChanged = $ownChanged -or $remoteChanged -or $addonsChanged -or $itemsRestored
+        $extensionsChanged = $ownChanged -or $remoteChanged -or $manualChanged -or $addonsChanged -or $itemsRestored
 
         if (-not ($Force -or $spotifyChanged -or $patchLost -or $extensionsChanged)) {
             Write-Log "Up to date and healthy."

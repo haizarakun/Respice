@@ -3,7 +3,8 @@
 // 1. Checks every extension installed through Spicetify Marketplace: the stored record is valid,
 //    the script URL is reachable, and the script is actually loaded. A reachable script that is not
 //    loaded is reconnected by injecting it again.
-// 2. On a Japanese Spotify, translates the English UI text of other extensions and custom apps.
+// 2. Keeps Marketplace extensions up to date: checks their GitHub branch and switches to the newest commit.
+// 3. On a Japanese Spotify, translates the English UI text of other extensions and custom apps.
 //
 // Applying updates and repairs (`spicetify apply`) is done by respice.ps1,
 // because an extension running inside Spotify cannot write files or run commands.
@@ -30,6 +31,7 @@
             stillNotLoaded: (name) => `${name}: still not loaded after reconnect (restart Spotify)`,
             reconnectFailed: (name) => `${name}: reconnect failed`,
             reconnected: (count) => `Reconnected ${count} extension(s) that were not loaded.`,
+            extensionsUpdated: (names) => `Updated: ${names}. Restart Spotify to use the new version.`,
             issues: (count, list) => `Found ${count} issue(s): ${list}`,
             allGood: (count) => `All good: ${count} Marketplace extension(s) are loaded.`,
             reapplied: "Spotify had been reset to normal, so Spicetify was re-applied automatically.",
@@ -44,6 +46,7 @@
             stillNotLoaded: (name) => `${name}: 再接続しても読み込まれません(Spotify を再起動してください)`,
             reconnectFailed: (name) => `${name}: 再接続に失敗しました`,
             reconnected: (count) => `読み込まれていなかった拡張機能を ${count} 個再接続しました。`,
+            extensionsUpdated: (names) => `拡張機能を更新しました: ${names}(Spotify を再起動すると新しい版になります)`,
             issues: (count, list) => `問題が ${count} 件あります: ${list}`,
             allGood: (count) => `問題なし: Marketplace の拡張機能 ${count} 個はすべて読み込まれています。`,
             reapplied: "Spotify が通常版に戻っていたので、自動で Spicetify を当て直しました。",
@@ -286,6 +289,55 @@
         return { problems, reconnected, total: entries.length };
     }
 
+    // ---------- automatic updates for Marketplace extensions ----------
+    //
+    // Marketplace remembers which GitHub repository and branch each extension came from.
+    // Respice asks GitHub for the newest commit of that branch, and when it changed, points the
+    // stored script URL at that exact commit, so the next Spotify start loads the new version
+    // (CDNs such as jsDelivr otherwise keep serving an old copy of a branch for hours or days).
+
+    const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+    const SHA_KEY_PREFIX = "respice:ext-sha:";
+
+    async function fetchBranchSha(user, repo, branch) {
+        try {
+            const response = await fetch(`https://api.github.com/repos/${user}/${repo}/commits/${encodeURIComponent(branch)}`);
+            if (!response.ok) return null;
+            return (await response.json()).sha;
+        } catch {
+            return null;
+        }
+    }
+
+    // Rewrites a jsDelivr or raw.githubusercontent URL so it points at one commit. Returns null for other hosts.
+    function pinUrlToCommit(url, user, repo, sha) {
+        const jsdelivr = new RegExp(`(cdn\\.jsdelivr\\.net/gh/${user}/${repo})@[^/]+/`, "i");
+        if (jsdelivr.test(url)) return url.replace(jsdelivr, `$1@${sha}/`);
+        const raw = new RegExp(`(raw\\.githubusercontent\\.com/${user}/${repo})/[^/]+/`, "i");
+        if (raw.test(url)) return url.replace(raw, `$1/${sha}/`);
+        return null;
+    }
+
+    async function updateMarketplaceExtensions() {
+        const updated = [];
+        for (const { key, record } of readInstalledExtensions()) {
+            if (!record || !record.user || !record.repo || typeof record.extensionURL !== "string") continue;
+            const sha = await fetchBranchSha(record.user, record.repo, record.branch || "HEAD");
+            if (!sha) continue;
+
+            const shaKey = SHA_KEY_PREFIX + key;
+            const knownSha = localStorage.getItem(shaKey);
+            localStorage.setItem(shaKey, sha);
+            if (!knownSha || knownSha === sha) continue;   // first sight only records the version
+
+            const pinnedUrl = pinUrlToCommit(record.extensionURL, record.user, record.repo, sha);
+            if (!pinnedUrl || pinnedUrl === record.extensionURL) continue;
+            localStorage.setItem(key, JSON.stringify({ ...record, extensionURL: pinnedUrl }));
+            updated.push(record.title || key.replace("marketplace:installed:", ""));
+        }
+        if (updated.length > 0) notify(t.extensionsUpdated(updated.join(", ")));
+    }
+
     // ---------- notice from respice.ps1 ----------
     //
     // After an automatic repair, respice.ps1 leaves its results in respice-notice.js.
@@ -332,4 +384,6 @@
     await sleep(STARTUP_GRACE_MS);
     await runChecks({ silentWhenHealthy: true });
     setInterval(() => runChecks({ silentWhenHealthy: true }), RECHECK_INTERVAL_MS);
+    await updateMarketplaceExtensions();
+    setInterval(updateMarketplaceExtensions, UPDATE_INTERVAL_MS);
 })();
