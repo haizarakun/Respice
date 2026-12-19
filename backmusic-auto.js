@@ -19,7 +19,7 @@
 
     const reconnectedUrls = new Set();
 
-    while (!(window.Spicetify && Spicetify.showNotification && Spicetify.Platform)) {
+    while (!(window.Spicetify && Spicetify.showNotification && Spicetify.Platform && Spicetify.Menu)) {
         await sleep(300);
     }
 

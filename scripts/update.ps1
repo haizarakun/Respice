@@ -44,7 +44,7 @@ function Invoke-Spicetify([string]$SpicetifyPath, [string[]]$Arguments) {
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & $SpicetifyPath @Arguments 2>&1 | ForEach-Object { "$_".Trim() } |
+        & $SpicetifyPath @Arguments 2>&1 | ForEach-Object { ("$_" -replace "\e\[[0-9;]*m", '').Trim() } |
             Where-Object { $_ -and $_ -notmatch '^[-\\|/] ' -and $_ -ne 'System.Management.Automation.RemoteException' } |
             ForEach-Object { Write-Log "spicetify: $_" }
         return $LASTEXITCODE
