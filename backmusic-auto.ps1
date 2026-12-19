@@ -232,7 +232,7 @@ function Write-Notice([string]$SpicetifyPath, [string]$UserData) {
     $notice = [ordered]@{
         id        = (Get-Date).ToString('yyyyMMddHHmmss')
         reapplied = $script:Notice.reapplied
-        restored  = @($script:Notice.restored | Select-Object -Unique)
+        restored  = @($script:Notice.restored | Where-Object { $_ -notlike 'backmusic-auto*' } | Select-Object -Unique)
         installed = @($script:Notice.installed | Select-Object -Unique)
     }
     if (-not ($notice.reapplied -or $notice.restored.Count -or $notice.installed.Count)) { return }
