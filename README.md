@@ -22,6 +22,7 @@ Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify 
 
 - Spicetify が無ければ `install.ps1` 実行時に導入し(常駐タスクからは導入せず、ログに記録するだけ)、backmusic を `CustomApps` に配置して `spicetify apply` まで実行
 - Spotify の起動を常駐タスクが検知し、起動のたびに更新を確認
+- Spotify の起動中も30秒ごとに確認し、通常の Spotify に戻っていたら自動で Spicetify を当て直す(失敗したら10分おいて再試行)
 - 次のいずれかを検知したときだけ更新・再適用(Spotify の再起動は更新時のみ)
   - backmusic の GitHub に新しいコミットがある
   - Spotify 本体が更新された
@@ -34,7 +35,7 @@ Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify 
 | ファイル | 役割 |
 | --- | --- |
 | `scripts/update.ps1` | 導入・更新・健全性チェック・自動修復の本体 |
-| `scripts/watch.ps1` | Spotify の起動を検知して `update.ps1` を呼ぶ常駐スクリプト |
+| `scripts/watch.ps1` | Spotify の起動と、起動中に通常の Spotify へ戻ったことを検知して `update.ps1` を呼ぶ常駐スクリプト |
 | `scripts/register-task.ps1` | ログオン時に `watch.ps1` を起動するタスク `backmusic-auto` を登録 |
 | `scripts/extensions.json` | 自動取得・自動更新する拡張機能の一覧(`name` と `.js` の直リンク `url`) |
 | `scripts/install.ps1` | 初回の全部入りセットアップ(`update.ps1 -Force` + タスク登録) |
