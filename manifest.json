@@ -1,8 +1,8 @@
 {
-  "name": "backmusic-auto",
+  "name": "Respice",
   "description": "Health check on every launch: verifies backmusic and your Marketplace extensions are loaded, and reconnects ones that are not.",
   "preview": "preview.png",
-  "main": "backmusic-auto.js",
+  "main": "respice.js",
   "readme": "README.md",
   "authors": [{ "name": "haizarakun", "url": "https://github.com/haizarakun" }],
   "tags": ["backmusic", "updater", "status"]

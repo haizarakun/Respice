@@ -1,4 +1,4 @@
-// backmusic-auto: Spicetify extension that keeps your setup healthy on every Spotify launch.
+// Respice: Spicetify extension that keeps your setup healthy on every Spotify launch.
 //
 // 1. Checks that the backmusic custom app is applied and whether a newer version exists on GitHub.
 // 2. Checks every extension installed through Spicetify Marketplace: the stored record is valid,
@@ -6,15 +6,15 @@
 //    loaded is reconnected by injecting it again.
 // 3. On a Japanese Spotify, translates the English UI text of other extensions and custom apps.
 //
-// Applying updates and repairs (`spicetify apply`) is done by backmusic-auto.ps1,
+// Applying updates and repairs (`spicetify apply`) is done by respice.ps1,
 // because an extension running inside Spotify cannot write files or run commands.
-(async function backmusicAuto() {
+(async function respice() {
     const BACKMUSIC_REPO = "rolandyangg/backmusic_extension";
     const BACKMUSIC_APP_NAME = "backmusic";
     const BACKMUSIC_ROUTE = "/backmusic";
-    const LAST_SEEN_SHA_KEY = "backmusic-auto:last-seen-sha";
+    const LAST_SEEN_SHA_KEY = "respice:last-seen-sha";
     const MARKETPLACE_LIST_KEY = "marketplace:installed-extensions";
-    const OWN_KEY_FRAGMENT = "backmusic-auto";
+    const OWN_KEY_FRAGMENTS = ["respice", "backmusic-auto"];
     const STARTUP_GRACE_MS = 15000;
     const RECHECK_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -28,8 +28,8 @@
 
     const MESSAGES = {
         en: {
-            menu: "backmusic-auto: Check now",
-            notApplied: "backmusic is not applied (run backmusic-auto.ps1 once; it repairs itself after that)",
+            menu: "Respice: Check now",
+            notApplied: "backmusic is not applied (run respice.ps1 once; it repairs itself after that)",
             hasUpdate: "backmusic has an update (applied automatically on the next Spotify start)",
             brokenRecord: (name) => `${name}: stored record is broken (reinstall it from Marketplace)`,
             unreachable: (name) => `${name}: script URL is unreachable`,
@@ -44,8 +44,8 @@
             installed: (names) => `Installed / updated: ${names}`,
         },
         ja: {
-            menu: "backmusic-auto: 今すぐチェック",
-            notApplied: "backmusic が適用されていません(backmusic-auto.ps1 を一度実行すると、以後は自動で直ります)",
+            menu: "Respice: 今すぐチェック",
+            notApplied: "backmusic が適用されていません(respice.ps1 を一度実行すると、以後は自動で直ります)",
             hasUpdate: "backmusic に更新があります(次回 Spotify 起動時に自動で適用されます)",
             brokenRecord: (name) => `${name}: 保存情報が壊れています(Marketplace から入れ直してください)`,
             unreachable: (name) => `${name}: スクリプトの URL に繋がりません`,
@@ -74,7 +74,7 @@
 
     function notify(message, isError = false) {
         Spicetify.showNotification(message, isError);
-        console.log("[backmusic-auto]", message);
+        console.log("[respice]", message);
     }
 
     // ---------- translation of other extensions / custom apps (Japanese Spotify only) ----------
@@ -82,7 +82,7 @@
     // Replaces English UI text added by extensions and custom apps with Japanese.
     // Only whole strings that exactly match the table are replaced, and song, artist, album and
     // lyrics areas are never touched, so titles such as a song called "Settings" stay as they are.
-    // Your own entries go in translations.json next to backmusic-auto.ps1 (they override these).
+    // Your own entries go in translations.json next to respice.ps1 (they override these).
 
     const USER_TRANSLATIONS = /*USER_TRANSLATIONS*/{};
 
@@ -260,7 +260,7 @@
         const keys = readJson(MARKETPLACE_LIST_KEY);
         if (!Array.isArray(keys)) return [];
         return keys
-            .filter((key) => typeof key === "string" && !key.includes(OWN_KEY_FRAGMENT))
+            .filter((key) => typeof key === "string" && !OWN_KEY_FRAGMENTS.some((fragment) => key.includes(fragment)))
             .map((key) => ({ key, record: readJson(key) }));
     }
 
@@ -291,7 +291,7 @@
         return new Promise((resolve) => {
             const script = document.createElement("script");
             script.src = url;
-            script.dataset.backmusicAuto = "reconnected";
+            script.dataset.respice = "reconnected";
             script.onload = () => resolve(true);
             script.onerror = () => resolve(false);
             document.body.appendChild(script);
@@ -341,16 +341,16 @@
         return { problems, reconnected, total: entries.length };
     }
 
-    // ---------- notice from backmusic-auto.ps1 ----------
+    // ---------- notice from respice.ps1 ----------
     //
-    // After an automatic repair, backmusic-auto.ps1 leaves its results in backmusic-auto-notice.js.
+    // After an automatic repair, respice.ps1 leaves its results in respice-notice.js.
     // Show them once (the id prevents showing the same notice again on the next launch).
 
-    const LAST_NOTICE_KEY = "backmusic-auto:last-notice";
+    const LAST_NOTICE_KEY = "respice:last-notice";
 
     async function showRepairNotice() {
-        for (let tries = 0; tries < 20 && !window.__backmusicAutoNotice; tries++) await sleep(500);
-        const notice = window.__backmusicAutoNotice;
+        for (let tries = 0; tries < 20 && !window.__respiceNotice; tries++) await sleep(500);
+        const notice = window.__respiceNotice;
         if (!notice || localStorage.getItem(LAST_NOTICE_KEY) === notice.id) return;
         localStorage.setItem(LAST_NOTICE_KEY, notice.id);
 
@@ -378,7 +378,7 @@
                 notify(t.allGood(extensions.total));
             }
         } catch (error) {
-            console.error("[backmusic-auto]", error);
+            console.error("[respice]", error);
         }
     }
 

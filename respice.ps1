@@ -1,7 +1,7 @@
-# backmusic-auto: keeps Spicetify, backmusic and your add-ons installed, with no manual steps.
+# Respice: keeps Spicetify, backmusic and your add-ons installed, with no manual steps.
 #
-#   powershell -ExecutionPolicy Bypass -File backmusic-auto.ps1            first-time setup (does everything)
-#   powershell -ExecutionPolicy Bypass -File backmusic-auto.ps1 -Mode update   check and repair once
+#   powershell -ExecutionPolicy Bypass -File respice.ps1            first-time setup (does everything)
+#   powershell -ExecutionPolicy Bypass -File respice.ps1 -Mode update   check and repair once
 #   (-Mode watch is what the hidden background task runs; you never need to start it yourself.)
 #
 # Run in a normal PowerShell window, not as Administrator.
@@ -14,10 +14,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $Repo      = 'rolandyangg/backmusic_extension'
 $AppName   = 'backmusic'
-$TaskName  = 'backmusic-auto'
+$TaskName  = 'respice'
 $Root      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $StateFile = Join-Path $Root 'state.json'
-$LogFile   = Join-Path $Root 'backmusic-auto.log'
+$LogFile   = Join-Path $Root 'respice.log'
 
 # What this run did, shown inside Spotify as a notice after the apply (see Write-Notice)
 $script:Notice = @{ reapplied = $false; restored = @(); installed = @() }
@@ -88,9 +88,9 @@ function Copy-IfChanged([string]$Source, [string]$Target) {
 }
 
 function Install-OwnExtension([string]$SpicetifyPath, [string]$UserData) {
-    # Installs backmusic-auto.js with the translation table (translations.json) built in.
+    # Installs respice.js with the translation table (translations.json) built in.
     # Returns $true when the installed file or its registration changed.
-    $source = Join-Path $Root 'backmusic-auto.js'
+    $source = Join-Path $Root 'respice.js'
     if (-not (Test-Path $source)) { return $false }
 
     $table = '{}'
@@ -102,18 +102,18 @@ function Install-OwnExtension([string]$SpicetifyPath, [string]$UserData) {
     }
     $script = (Get-Content $source -Raw -Encoding UTF8).Replace('/*USER_TRANSLATIONS*/{}', $table)
 
-    $staged = Join-Path ([IO.Path]::GetTempPath()) "backmusic-auto-$([guid]::NewGuid().ToString('N')).js"
+    $staged = Join-Path ([IO.Path]::GetTempPath()) "respice-$([guid]::NewGuid().ToString('N')).js"
     try {
         [IO.File]::WriteAllText($staged, $script, (New-Object Text.UTF8Encoding $false))
-        $changed = Copy-IfChanged $staged (Join-Path $UserData 'Extensions\backmusic-auto.js')
+        $changed = Copy-IfChanged $staged (Join-Path $UserData 'Extensions\respice.js')
     }
     finally {
         Remove-Item $staged -Force -ErrorAction SilentlyContinue
     }
-    if ($changed) { Write-Log 'Extension installed/updated: backmusic-auto.js' }
-    if ((Get-SpicetifyList $SpicetifyPath 'extensions') -notcontains 'backmusic-auto.js') {
-        Invoke-Spicetify $SpicetifyPath @('config', 'extensions', 'backmusic-auto.js') | Out-Null
-        Write-Log 'Extension registered: backmusic-auto.js'
+    if ($changed) { Write-Log 'Extension installed/updated: respice.js' }
+    if ((Get-SpicetifyList $SpicetifyPath 'extensions') -notcontains 'respice.js') {
+        Invoke-Spicetify $SpicetifyPath @('config', 'extensions', 'respice.js') | Out-Null
+        Write-Log 'Extension registered: respice.js'
         $changed = $true
     }
     return $changed
@@ -227,22 +227,22 @@ function Test-AppRegistered([string]$SpicetifyPath) {
 }
 
 function Write-Notice([string]$SpicetifyPath, [string]$UserData) {
-    # Writes a tiny extension that hands this run's results to backmusic-auto.js, which shows them
+    # Writes a tiny extension that hands this run's results to respice.js, which shows them
     # as a notice in Spotify once (e.g. "re-applied Spicetify and restored 3 extensions").
     $notice = [ordered]@{
         id        = (Get-Date).ToString('yyyyMMddHHmmss')
         reapplied = $script:Notice.reapplied
-        restored  = @($script:Notice.restored | Where-Object { $_ -notlike 'backmusic-auto*' } | Select-Object -Unique)
+        restored  = @($script:Notice.restored | Where-Object { $_ -notlike 'respice*' -and $_ -notlike 'backmusic-auto*' } | Select-Object -Unique)
         installed = @($script:Notice.installed | Select-Object -Unique)
     }
     if (-not ($notice.reapplied -or $notice.restored.Count -or $notice.installed.Count)) { return }
 
     $json   = $notice | ConvertTo-Json -Compress
-    $script = "window.__backmusicAutoNotice = $json;"
-    $target = Join-Path $UserData 'Extensions\backmusic-auto-notice.js'
+    $script = "window.__respiceNotice = $json;"
+    $target = Join-Path $UserData 'Extensions\respice-notice.js'
     [IO.File]::WriteAllText($target, $script, (New-Object Text.UTF8Encoding $false))
-    if ((Get-SpicetifyList $SpicetifyPath 'extensions') -notcontains 'backmusic-auto-notice.js') {
-        Invoke-Spicetify $SpicetifyPath @('config', 'extensions', 'backmusic-auto-notice.js') | Out-Null
+    if ((Get-SpicetifyList $SpicetifyPath 'extensions') -notcontains 'respice-notice.js') {
+        Invoke-Spicetify $SpicetifyPath @('config', 'extensions', 'respice-notice.js') | Out-Null
     }
 }
 
@@ -286,7 +286,7 @@ function Invoke-Update([switch]$AllowInstall) {
     try {
         $spicetify = Get-SpicetifyPath
         if (-not $spicetify) {
-            if (-not $AllowInstall) { throw 'Spicetify not found. Run "backmusic-auto.ps1" once in a normal PowerShell window.' }
+            if (-not $AllowInstall) { throw 'Spicetify not found. Run "respice.ps1" once in a normal PowerShell window.' }
             $spicetify = Install-Spicetify
         }
         if (-not (Get-SpotifyVersion)) {
@@ -304,7 +304,7 @@ function Invoke-Update([switch]$AllowInstall) {
         }
 
         # Latest commit of the default branch
-        $headers   = @{ 'User-Agent' = 'backmusic-auto-updater' }
+        $headers   = @{ 'User-Agent' = 'respice-updater' }
         # Offline or rate-limited: keep the known version, so repairs still run
         try   { $latestSha = (Invoke-RestMethod "https://api.github.com/repos/$Repo/commits/HEAD" -Headers $headers).sha }
         catch { $latestSha = $state.sha; Write-Log "GitHub not reachable; skipped the backmusic update check" }
@@ -380,7 +380,7 @@ function Invoke-Update([switch]$AllowInstall) {
 function Start-Watch {
     # Allow only one watcher at a time
     $createdNew = $false
-    $mutex = New-Object System.Threading.Mutex($true, 'Global\backmusic-auto-watch', [ref]$createdNew)
+    $mutex = New-Object System.Threading.Mutex($true, 'Global\respice-watch', [ref]$createdNew)
     if (-not $createdNew) { return }
 
     $AppsDir           = Join-Path $env:APPDATA 'Spotify\Apps'
@@ -448,6 +448,19 @@ function Start-Watch {
 
 # ==================== setup: first run ====================
 
+function Remove-OldVersion([string]$SpicetifyPath) {
+    # Cleans up what the previous name (backmusic-auto) installed: its logon task and its extension files
+    Unregister-ScheduledTask -TaskName 'backmusic-auto' -Confirm:$false -ErrorAction SilentlyContinue
+    $userData = (& $SpicetifyPath path userdata | Select-Object -First 1).Trim()
+    foreach ($old in 'backmusic-auto.js', 'backmusic-auto-notice.js') {
+        if ((Get-SpicetifyList $SpicetifyPath 'extensions') -contains $old) {
+            Invoke-Spicetify $SpicetifyPath @('config', 'extensions', "$old-") | Out-Null
+            Write-Log "Removed old extension: $old"
+        }
+        Remove-Item (Join-Path $userData "Extensions\$old") -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Register-WatchTask {
     # Logon task that starts the watcher with no window (wscript + run-hidden.vbs)
     $launcher = Join-Path $Root 'run-hidden.vbs'
@@ -458,7 +471,7 @@ function Register-WatchTask {
 
     # Stop an older watcher (if any) so the new one can take over
     Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
-        Where-Object { $_.CommandLine -match 'watch' -and $_.CommandLine -match 'backmusic-auto|watch\.ps1' -and $_.ProcessId -ne $PID } |
+        Where-Object { $_.CommandLine -match 'watch' -and $_.CommandLine -match 'respice|backmusic-auto|watch\.ps1' -and $_.ProcessId -ne $PID } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
@@ -468,6 +481,8 @@ function Register-WatchTask {
 switch ($Mode) {
     'setup' {
         $Force = $true
+        $spicetifyPath = Get-SpicetifyPath
+        if ($spicetifyPath) { Remove-OldVersion $spicetifyPath }
         Invoke-Update -AllowInstall
         Register-WatchTask
         Write-Host "Done. Everything is automatic from now on. Log: $LogFile"

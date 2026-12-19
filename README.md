@@ -1,13 +1,15 @@
-# backmusic-auto
+# Respice
 
 Spicetify・[backmusic](https://github.com/rolandyangg/backmusic_extension)・自分で入れた拡張機能/カスタムアプリを、**何もしなくても常に入った状態に保つ**ツールです。Spotify が自動アップデートで通常版に戻っても、裏で自動的に Spicetify 入りに戻します。
 
 ## 使い方(最初の1回だけ)
 
+Spotify の中で動く拡張機能はファイルの書き換えやコマンドの実行ができず、Spicetify が外れると自分自身も動かなくなります。そのため Spotify の外で見張る役(`respice.ps1`)が必要ですが、実行するのは最初の1回だけです。
+
 普通の PowerShell(管理者ではない)で実行します。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File backmusic-auto.ps1
+powershell -ExecutionPolicy Bypass -File respice.ps1
 ```
 
 Spicetify が無ければ導入し、backmusic とアドオンを入れて適用し、常駐タスクを登録します。以後は全部自動です。
@@ -56,17 +58,17 @@ Spicetify が無ければ導入し、backmusic とアドオンを入れて適用
 
 ## Spotify 内のメニュー
 
-プロフィールメニューの「backmusic-auto: 今すぐチェック」(英語表示では「Check now」)で状態を確認できます。メニューと通知は Spotify の表示言語に合わせて日本語・英語で切り替わります。
+プロフィールメニューの「Respice: 今すぐチェック」(英語表示では「Check now」)で状態を確認できます。メニューと通知は Spotify の表示言語に合わせて日本語・英語で切り替わります。
 
 ## ファイル
 
 | ファイル | 役割 |
 | --- | --- |
-| `backmusic-auto.ps1` | 本体。初回セットアップ・更新・修復・常駐監視をすべて担当 |
-| `backmusic-auto.js` | Spotify 内で動く部分(確認・再接続・翻訳)。`backmusic-auto.ps1` が自動で入れます |
+| `respice.ps1` | 本体。初回セットアップ・更新・修復・常駐監視をすべて担当 |
+| `respice.js` | Spotify 内で動く部分(確認・再接続・翻訳)。`respice.ps1` が自動で入れます |
 | `run-hidden.vbs` | 常駐監視を画面なしで起動するランチャー |
 | `addons\` / `extensions.json` / `translations.json` | 自分で入れたいもの・翻訳の追加 |
-| `backmusic-auto.log` | ログ |
+| `respice.log` | ログ |
 
 ## 制約
 
