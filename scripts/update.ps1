@@ -13,6 +13,7 @@ $StateFile = Join-Path $Root 'state.json'
 $LogFile   = Join-Path $Root 'update.log'
 
 function Write-Log([string]$Message) {
+    $Message = $Message -replace "\e\[[0-9;]*m", ''   # drop console color codes
     "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Message" | Add-Content -Path $LogFile -Encoding UTF8
 }
 
@@ -112,14 +113,17 @@ function Test-AppRegistered([string]$SpicetifyPath) {
 }
 
 function Invoke-ApplyWithRepair([string]$SpicetifyPath) {
-    # Register, apply, and verify. Falls back to restore + backup + apply once.
+    # Register, apply, and verify. When apply fails, try the repair commands in order:
+    #   backup apply          - after a Spotify update the old backup no longer matches, so take a new one
+    #   restore backup apply  - when Spotify is still patched and the backup is valid
     Invoke-Spicetify $SpicetifyPath @('config', 'custom_apps', $AppName) | Out-Null
     $exitCode = Invoke-Spicetify $SpicetifyPath @('apply')
-    if ($exitCode -ne 0) {
-        Write-Log 'apply failed. Retrying with restore backup apply...'
-        $exitCode = Invoke-Spicetify $SpicetifyPath @('restore', 'backup', 'apply')
-        if ($exitCode -ne 0) { throw "spicetify apply failed (exit $exitCode)." }
+    foreach ($repair in @(@('backup', 'apply'), @('restore', 'backup', 'apply'))) {
+        if ($exitCode -eq 0) { break }
+        Write-Log "apply failed. Retrying with: spicetify $($repair -join ' ')"
+        $exitCode = Invoke-Spicetify $SpicetifyPath $repair
     }
+    if ($exitCode -ne 0) { throw "spicetify apply failed (exit $exitCode)." }
     if (-not (Test-AppRegistered $SpicetifyPath)) { throw "$AppName is not registered after apply." }
 }
 
