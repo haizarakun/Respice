@@ -4,8 +4,9 @@
 // 2. Checks every extension installed through Spicetify Marketplace: the stored record is valid,
 //    the script URL is reachable, and the script is actually loaded. A reachable script that is not
 //    loaded is reconnected by injecting it again.
+// 3. On a Japanese Spotify, translates the English UI text of other extensions and custom apps.
 //
-// Applying backmusic updates (`spicetify apply`) is done by the PowerShell scripts in /scripts,
+// Applying updates and repairs (`spicetify apply`) is done by backmusic-auto.ps1,
 // because an extension running inside Spotify cannot write files or run commands.
 (async function backmusicAuto() {
     const BACKMUSIC_REPO = "rolandyangg/backmusic_extension";
@@ -28,7 +29,7 @@
     const MESSAGES = {
         en: {
             menu: "backmusic-auto: Check now",
-            notApplied: "backmusic is not applied (run scripts/install.ps1 once; the task repairs it on the next start)",
+            notApplied: "backmusic is not applied (run backmusic-auto.ps1 once; it repairs itself after that)",
             hasUpdate: "backmusic has an update (applied automatically on the next Spotify start)",
             brokenRecord: (name) => `${name}: stored record is broken (reinstall it from Marketplace)`,
             unreachable: (name) => `${name}: script URL is unreachable`,
@@ -41,7 +42,7 @@
         },
         ja: {
             menu: "backmusic-auto: 今すぐチェック",
-            notApplied: "backmusic が適用されていません(scripts/install.ps1 を一度実行すると、次回起動時から自動で直ります)",
+            notApplied: "backmusic が適用されていません(backmusic-auto.ps1 を一度実行すると、以後は自動で直ります)",
             hasUpdate: "backmusic に更新があります(次回 Spotify 起動時に自動で適用されます)",
             brokenRecord: (name) => `${name}: 保存情報が壊れています(Marketplace から入れ直してください)`,
             unreachable: (name) => `${name}: スクリプトの URL に繋がりません`,
@@ -69,6 +70,129 @@
         Spicetify.showNotification(message, isError);
         console.log("[backmusic-auto]", message);
     }
+
+    // ---------- translation of other extensions / custom apps (Japanese Spotify only) ----------
+    //
+    // Replaces English UI text added by extensions and custom apps with Japanese.
+    // Only whole strings that exactly match the table are replaced, and song, artist, album and
+    // lyrics areas are never touched, so titles such as a song called "Settings" stay as they are.
+    // Your own entries go in translations.json next to backmusic-auto.ps1 (they override these).
+
+    const USER_TRANSLATIONS = /*USER_TRANSLATIONS*/{};
+
+    const BUILTIN_TRANSLATIONS = {
+        "Settings": "設定", "Options": "オプション", "Preferences": "環境設定", "General": "一般",
+        "Save": "保存", "Cancel": "キャンセル", "Close": "閉じる", "Apply": "適用", "Reset": "リセット",
+        "Reset to default": "初期設定に戻す", "Restore defaults": "初期設定に戻す", "Default": "デフォルト",
+        "Enable": "有効にする", "Disable": "無効にする", "Enabled": "有効", "Disabled": "無効",
+        "On": "オン", "Off": "オフ", "Yes": "はい", "No": "いいえ", "OK": "OK", "Done": "完了",
+        "Add": "追加", "Remove": "削除", "Delete": "削除", "Edit": "編集", "Rename": "名前を変更",
+        "Copy": "コピー", "Paste": "貼り付け", "Import": "インポート", "Export": "エクスポート",
+        "Search": "検索", "Search...": "検索…", "Filter": "フィルター", "Sort": "並べ替え", "Sort by": "並べ替え",
+        "Refresh": "更新", "Reload": "再読み込み", "Update": "アップデート", "Updates": "アップデート",
+        "Update available": "アップデートがあります", "Install": "インストール", "Uninstall": "アンインストール",
+        "Installed": "インストール済み", "Download": "ダウンロード", "Loading...": "読み込み中…", "Loading": "読み込み中",
+        "Back": "戻る", "Next": "次へ", "Previous": "前へ", "More": "もっと見る", "Show more": "もっと見る",
+        "Show less": "表示を減らす", "Details": "詳細", "About": "概要", "Help": "ヘルプ", "Info": "情報",
+        "Theme": "テーマ", "Themes": "テーマ", "Extensions": "拡張機能", "Apps": "アプリ", "Snippets": "スニペット",
+        "Color scheme": "カラースキーム", "Appearance": "外観", "Language": "言語", "Advanced": "詳細設定",
+        "Error": "エラー", "Warning": "警告", "Success": "成功", "Failed": "失敗しました",
+        "Something went wrong": "問題が発生しました", "No results": "結果がありません", "No results found": "結果が見つかりません",
+        "Are you sure?": "よろしいですか?", "Confirm": "確認", "Continue": "続行", "Submit": "送信",
+        "Name": "名前", "Description": "説明", "Version": "バージョン", "Author": "作者", "Size": "サイズ",
+        "Date": "日付", "Duration": "再生時間", "Title": "タイトル", "Type": "種類", "Status": "状態",
+        "Volume": "音量", "Speed": "速度", "Lyrics": "歌詞", "Queue": "再生キュー", "Shuffle": "シャッフル",
+        "Repeat": "リピート", "Play": "再生", "Pause": "一時停止", "Skip": "スキップ", "Playlist": "プレイリスト",
+        "Playlists": "プレイリスト", "Liked Songs": "お気に入りの曲", "Statistics": "統計", "Stats": "統計",
+        "Top Tracks": "トップトラック", "Top Artists": "トップアーティスト", "Top Genres": "トップジャンル",
+        "Recently Played": "最近再生した曲", "Last 4 Weeks": "過去4週間", "Last 6 Months": "過去6か月", "All Time": "全期間",
+        "Full Screen": "全画面", "Fullscreen": "全画面", "Exit fullscreen": "全画面を終了",
+        "Keyboard shortcuts": "キーボードショートカット", "Changelog": "更新履歴", "Report a bug": "不具合を報告",
+    };
+
+    const SKIP_AREAS = [
+        '[data-testid="tracklist-row"]', '[role="row"]', '[data-testid="now-playing-widget"]',
+        ".main-nowPlayingBar-container", ".main-entityHeader-container", '[data-testid="entityTitle"]',
+        '[data-encore-id="card"]', ".lyrics-lyrics-container", "input", "textarea", "[contenteditable]",
+    ].join(", ");
+
+    const TRANSLATED_ATTRIBUTES = ["placeholder", "title", "aria-label"];
+
+    function buildTranslationTable() {
+        const table = new Map();
+        for (const [english, japanese] of Object.entries({ ...BUILTIN_TRANSLATIONS, ...USER_TRANSLATIONS })) {
+            if (typeof japanese === "string" && japanese) table.set(english.trim().toLowerCase(), japanese);
+        }
+        return table;
+    }
+
+    function startTranslating() {
+        const table = buildTranslationTable();
+
+        function translate(text) {
+            if (!text) return null;
+            const trimmed = text.trim();
+            if (!trimmed || !/[A-Za-z]/.test(trimmed)) return null;
+            const japanese = table.get(trimmed.toLowerCase());
+            return japanese ? text.replace(trimmed, japanese) : null;
+        }
+
+        function isSkipped(element) {
+            return !element || Boolean(element.closest(SKIP_AREAS));
+        }
+
+        function translateTree(root) {
+            if (root.nodeType === Node.TEXT_NODE) {
+                if (isSkipped(root.parentElement)) return;
+                const result = translate(root.nodeValue);
+                if (result) root.nodeValue = result;
+                return;
+            }
+            if (root.nodeType !== Node.ELEMENT_NODE || isSkipped(root)) return;
+
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (isSkipped(node.parentElement)) continue;
+                const result = translate(node.nodeValue);
+                if (result) node.nodeValue = result;
+            }
+            for (const element of [root, ...root.querySelectorAll("[placeholder], [title], [aria-label]")]) {
+                if (isSkipped(element)) continue;
+                for (const name of TRANSLATED_ATTRIBUTES) {
+                    const result = translate(element.getAttribute(name));
+                    if (result) element.setAttribute(name, result);
+                }
+            }
+        }
+
+        // Batch DOM changes and translate once per frame
+        let pending = new Set();
+        let scheduled = false;
+        const observer = new MutationObserver((mutations) => {
+            for (const mutation of mutations) {
+                if (mutation.type === "characterData") pending.add(mutation.target);
+                else mutation.addedNodes.forEach((node) => pending.add(node));
+            }
+            if (scheduled) return;
+            scheduled = true;
+            requestAnimationFrame(() => {
+                const nodes = pending;
+                pending = new Set();
+                scheduled = false;
+                nodes.forEach((node) => node.isConnected && translateTree(node));
+            });
+        });
+
+        translateTree(document.body);
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+        // Notifications from other extensions are not in the page tree until shown; translate the text itself
+        const showNotification = Spicetify.showNotification.bind(Spicetify);
+        Spicetify.showNotification = (message, ...rest) =>
+            showNotification(typeof message === "string" ? translate(message) || message : message, ...rest);
+    }
+
+    if (currentLanguage() === "ja") startTranslating();
 
     // ---------- backmusic app ----------
 

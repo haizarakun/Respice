@@ -1,66 +1,38 @@
 # backmusic-auto
 
-[backmusic](https://github.com/rolandyangg/backmusic_extension)(Spicetify 用カスタムアプリ)の状態を Spotify 内で確認する Spicetify 拡張機能です。Marketplace の Extensions に表示されます。実際の自動導入・自動更新・自動修復は、同梱の PowerShell スクリプトが担当します。
+Spicetify・[backmusic](https://github.com/rolandyangg/backmusic_extension)・自分で入れた拡張機能/カスタムアプリを、**何もしなくても常に入った状態に保つ**ツールです。Spotify が自動アップデートで通常版に戻っても、裏で自動的に Spicetify 入りに戻します。
 
-## 拡張機能(Marketplace)
+## 使い方(最初の1回だけ)
 
-Spotify を開いて15秒後と、その後10分ごとに次を確認します。問題がなければ何も表示しません。メニューと通知は Spotify の表示言語に合わせて日本語・英語で切り替わります。
-
-- backmusic が Spotify に適用されているか、GitHub に新しいコミットがあるか
-- Marketplace から入れた各拡張機能について、保存情報が壊れていないか、スクリプトのURLに繋がるか、実際に読み込まれているか
-- 読み込まれていないがURLには繋がる拡張機能は、スクリプトを再注入して再接続します(Marketplace がスクリプトタグで読み込んでいると確認できた場合のみ。二重実行を避けるため)
-
-「更新あり」の通知は新しいコミットごとに1回だけ出ます(適用は次回の Spotify 起動時に常駐タスクが行います)。GitHub に繋がらないときは更新確認だけを省き、拡張機能のチェックは続けます。
-
-プロフィールメニューの「backmusic-auto: 今すぐチェック」(英語表示のときは「backmusic-auto: Check now」)で、いつでも手動確認できます。
-
-インストールは Marketplace の Extensions タブで「backmusic-auto」を探して追加します。
-
-## 自動導入・自動更新・自動修復(`scripts/`)
-
-Spotify 内で動く拡張機能は、ファイルの置き換えや `spicetify apply` を実行できません。そのため適用処理は Windows 側のスクリプトで行います。
-
-- Spicetify が無ければ `install.ps1` 実行時に導入し(常駐タスクからは導入せず、ログに記録するだけ)、backmusic を `CustomApps` に配置して `spicetify apply` まで実行
-- Spotify の起動を常駐タスクが検知し、起動のたびに更新を確認
-- Spotify のファイルが書き換わったら確認し、通常の Spotify に戻っていたら自動で Spicetify を当て直す(失敗したら10分おいて再試行)
-- 常駐スクリプトは定期的な見回りをせず、Windows からの通知(プロセス起動・ファイル変更)が来るまで待機するだけなので、待機中の CPU 使用はありません
-- 次のいずれかを検知したときだけ更新・再適用(Spotify の再起動は更新時のみ)
-  - backmusic の GitHub に新しいコミットがある
-  - Spotify 本体が更新された
-  - Spotify 更新で通常の Spotify に戻った(`Apps\xpui\index.html` から Spicetify の読み込みが消えた)
-  - `scripts/extensions.json` に書いた拡張機能に新しい版がある、または未登録
-  - `extensions\`・`apps\` に置いたファイルが追加・変更された、または Spicetify から外れた・消えた
-  - backmusic が Spicetify に未登録になっている
-- `apply` が失敗したら `restore backup apply` で自動修復し、登録状態まで検証
-- ログは `update.log` に出力
-
-| ファイル | 役割 |
-| --- | --- |
-| `scripts/update.ps1` | 導入・更新・健全性チェック・自動修復の本体 |
-| `scripts/watch.ps1` | Spotify の起動と、起動中に通常の Spotify へ戻ったことを検知して `update.ps1` を呼ぶ常駐スクリプト |
-| `scripts/run-hidden.vbs` | `watch.ps1` をウィンドウなしで起動するランチャー(黒い画面を出さないため) |
-| `scripts/register-task.ps1` | ログオン時に `run-hidden.vbs` 経由で `watch.ps1` を起動するタスク `backmusic-auto` を登録 |
-| `scripts/extensions.json` | 自動取得・自動更新する拡張機能の一覧(`name` と `.js` の直リンク `url`) |
-| `scripts/install.ps1` | 初回の全部入りセットアップ(`update.ps1 -Force` + タスク登録) |
-
-通常の PowerShell(管理者ではない)で実行します。
+普通の PowerShell(管理者ではない)で実行します。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+powershell -ExecutionPolicy Bypass -File backmusic-auto.ps1
 ```
 
-### ファイルを直接置く拡張機能・カスタムアプリ
+Spicetify が無ければ導入し、backmusic とアドオンを入れて適用し、常駐タスクを登録します。以後は全部自動です。
 
-Marketplace に無く、ファイルを置かないと使えないものは、このフォルダに入れるだけで自動で導入されます。置いた瞬間に導入・登録・適用まで行い、あとで外れたり消えたりしても自動で入れ直します。
+## 自動でやること
 
-| 置き場所 | 中身 |
+- **通常の Spotify に戻ったら当て直す**:Spotify の更新でファイルが書き換わり、Spicetify が外れたら自動で `apply`(バックアップの不一致も `backup apply` で自動修復)
+- **backmusic の更新**:GitHub に新しいコミットがあれば入れ替え
+- **アドオンの自動導入・復元**:`addons\` に置いたものを導入し、外れたり消えたりしても入れ直す
+- **URL から拡張機能を取得**:`extensions.json` に書いた拡張機能を、更新があれば取り直す
+- **拡張機能の再接続**:Marketplace から入れて読み込まれていない拡張機能を Spotify 内で読み込み直す
+- **翻訳**:Spotify が日本語表示のとき、他の拡張機能・カスタムアプリの英語表示を日本語にする
+
+常駐タスクは画面を一切出さず(`run-hidden.vbs`)、定期的な見回りもしません。Windows からの通知(Spotify の起動・ファイルの変更)が来たときだけ動くので、待機中の CPU 使用はありません。当て直したときだけ Spotify が一度再起動します。
+
+## アドオン(`addons\`)
+
+置くだけで中身を自動で判別して導入します。
+
+| 置くもの | 扱い |
 | --- | --- |
-| `extensions\` | 拡張機能の `.js` ファイル |
-| `apps\<アプリ名>\` | カスタムアプリ(`manifest.json` と `index.js` を含むフォルダごと) |
+| `.js` ファイル | 拡張機能 |
+| `manifest.json` と `index.js` が入ったフォルダ | カスタムアプリ(フォルダ名がアプリ名) |
 
-### URL から取得する拡張機能
-
-自動取得したい拡張機能は `scripts/extensions.json` に追加します。起動のたびにダウンロードして中身を比べ、変わっていれば Spicetify の `Extensions` に配置・登録して再適用します。
+## URL から取得する拡張機能(`extensions.json`)
 
 ```json
 [
@@ -68,13 +40,36 @@ Marketplace に無く、ファイルを置かないと使えないものは、�
 ]
 ```
 
-導入だけなら `scripts\update.ps1 -Force`、自動更新だけ追加するなら `scripts\register-task.ps1` を実行します。
+## 翻訳(`translations.json`)
+
+よく使われる UI の言葉(Settings、Save、Cancel など)は最初から入っています。足りない言葉は `translations.json` に「英語: 日本語」で追加すると、自動で反映されます。
+
+```json
+{
+    "Show lyrics": "歌詞を表示"
+}
+```
+
+文字列が完全に一致したものだけを置き換えます。曲名・アーティスト名・アルバム・歌詞の部分は翻訳しません。
+
+## Spotify 内のメニュー
+
+プロフィールメニューの「backmusic-auto: 今すぐチェック」(英語表示では「Check now」)で状態を確認できます。メニューと通知は Spotify の表示言語に合わせて日本語・英語で切り替わります。
+
+## ファイル
+
+| ファイル | 役割 |
+| --- | --- |
+| `backmusic-auto.ps1` | 本体。初回セットアップ・更新・修復・常駐監視をすべて担当 |
+| `backmusic-auto.js` | Spotify 内で動く部分(確認・再接続・翻訳)。`backmusic-auto.ps1` が自動で入れます |
+| `run-hidden.vbs` | 常駐監視を画面なしで起動するランチャー |
+| `addons\` / `extensions.json` / `translations.json` | 自分で入れたいもの・翻訳の追加 |
+| `backmusic-auto.log` | ログ |
 
 ## 制約
 
-- Windows 専用。Spotify デスクトップ版(公式サイト版)と Spicetify が対象です。Microsoft Store 版は非対応です。
+- Windows 専用。Spotify デスクトップ版(公式サイト版)が対象で、Microsoft Store 版は非対応です。
 - Spicetify は Spotify の利用規約に抵触するおそれがあります。自己責任で使用してください。
-- 更新が走った回は Spotify が一度再起動します。
 
 ## ライセンス
 
